@@ -1,6 +1,9 @@
 # AGENTS.md
 
-Read [docs/architecture.md](./docs/architecture.md) before changing a module.
+## Project documentation
+
+- Before changing a module boundary, consult [the architecture guide](docs/architecture.md).
+- At the start of a task, follow [the domain guide](docs/agents/domain.md) to find relevant terms and decisions. Before finishing, check whether any new or changed decision warrants an ADR.
 
 ## Commands
 
