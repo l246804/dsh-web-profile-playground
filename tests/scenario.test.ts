@@ -1,0 +1,218 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+import { afterEach, describe, expect, it } from "vite-plus/test";
+
+import { parseScenario, loadScenarios, ScenarioError } from "../src/scenario.ts";
+
+const tempDirs: string[] = [];
+
+function makeTempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), "playground-scenario-"));
+  tempDirs.push(dir);
+  return dir;
+}
+
+function thrownBy(fn: () => unknown): Error {
+  try {
+    fn();
+  } catch (error) {
+    return error as Error;
+  }
+  throw new Error("expected the call to throw");
+}
+
+function writeScenario(dir: string, name: string, scenario: object): string {
+  const file = join(dir, "scenarios", name);
+  mkdirSync(join(dir, "scenarios"), { recursive: true });
+  writeFileSync(file, `export default ${JSON.stringify(scenario)};\n`);
+  return file;
+}
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+describe("parseScenario", () => {
+  it("accepts a minimal scenario and attaches its file path", () => {
+    const scenario = parseScenario(
+      {
+        id: "settings-tab-panels",
+        steps: [{ text: "open the settings page" }],
+        rubric: "the tab switches",
+      },
+      "/repo/scenarios/settings-tab-panels.ts",
+    );
+
+    expect(scenario.id).toBe("settings-tab-panels");
+    expect(scenario.steps).toEqual([{ text: "open the settings page" }]);
+    expect(scenario.rubric).toBe("the tab switches");
+    expect(scenario.file).toBe(resolve("/repo/scenarios/settings-tab-panels.ts"));
+    expect(scenario.workspace).toBeUndefined();
+    expect(scenario.targets).toBeUndefined();
+  });
+
+  it("accepts the three screenshot values and rejects other values", () => {
+    for (const screenshot of ["before", "after", "both"] as const) {
+      const scenario = parseScenario(
+        { id: "x", steps: [{ text: "step", screenshot }], rubric: "r" },
+        "/repo/scenarios/x.ts",
+      );
+      expect(scenario.steps[0]?.screenshot).toBe(screenshot);
+    }
+
+    const error = thrownBy(() =>
+      parseScenario(
+        { id: "x", steps: [{ text: "step", screenshot: "always" }], rubric: "r" },
+        "/repo/scenarios/x.ts",
+      ),
+    );
+    expect(error).toBeInstanceOf(ScenarioError);
+    expect(error.message).toContain("screenshot");
+  });
+
+  it("rejects ids outside lowercase letters, digits and hyphens", () => {
+    for (const id of ["Settings", "has_underscore", "has space", ""]) {
+      const error = thrownBy(() =>
+        parseScenario({ id, steps: [{ text: "step" }], rubric: "r" }, "/repo/scenarios/x.ts"),
+      );
+      expect(error).toBeInstanceOf(ScenarioError);
+      expect(error.message).toContain("id");
+    }
+  });
+
+  it("requires at least one step with text and a rubric", () => {
+    expect(
+      thrownBy(() => parseScenario({ id: "x", steps: [], rubric: "r" }, "/repo/scenarios/x.ts")),
+    ).toBeInstanceOf(ScenarioError);
+    expect(
+      thrownBy(() =>
+        parseScenario({ id: "x", steps: [{ text: "" }], rubric: "r" }, "/repo/scenarios/x.ts"),
+      ),
+    ).toBeInstanceOf(ScenarioError);
+    expect(
+      thrownBy(() => parseScenario({ id: "x", steps: [{ text: "step" }] }, "/repo/scenarios/x.ts")),
+    ).toBeInstanceOf(ScenarioError);
+  });
+
+  it("accepts workspace files and both asset forms", () => {
+    const scenario = parseScenario(
+      {
+        id: "x",
+        steps: [{ text: "step" }],
+        rubric: "r",
+        workspace: {
+          files: { "notes.md": "hello" },
+          assets: {
+            "a.txt": "./fixtures/a.txt",
+            "b.txt": { source: "./fixtures/b.txt", root: "home" },
+          },
+        },
+        targets: ["baseline"],
+      },
+      "/repo/scenarios/x.ts",
+    );
+
+    expect(scenario.workspace?.files).toEqual({ "notes.md": "hello" });
+    expect(scenario.workspace?.assets).toEqual({
+      "a.txt": "./fixtures/a.txt",
+      "b.txt": { source: "./fixtures/b.txt", root: "home" },
+    });
+    expect(scenario.targets).toEqual(["baseline"]);
+  });
+
+  it("rejects a malformed workspace asset", () => {
+    const error = thrownBy(() =>
+      parseScenario(
+        {
+          id: "x",
+          steps: [{ text: "step" }],
+          rubric: "r",
+          workspace: { assets: { "a.txt": { root: "home" } } },
+        },
+        "/repo/scenarios/x.ts",
+      ),
+    );
+    expect(error).toBeInstanceOf(ScenarioError);
+    expect(error.message).toContain("assets");
+  });
+});
+
+describe("loadScenarios", () => {
+  it("expands config.scenarios globs relative to configDir and attaches file paths", async () => {
+    const dir = makeTempDir();
+    const alpha = writeScenario(dir, "alpha.mjs", {
+      id: "alpha",
+      steps: [{ text: "one" }],
+      rubric: "r",
+    });
+    writeScenario(dir, "beta.mjs", { id: "beta", steps: [{ text: "two" }], rubric: "r" });
+
+    const scenarios = await loadScenarios({
+      configDir: dir,
+      scenarios: ["scenarios/*.mjs"],
+      targets: { baseline: {} },
+    });
+
+    expect(scenarios.map((scenario) => scenario.id)).toEqual(["alpha", "beta"]);
+    expect(scenarios[0]?.file).toBe(resolve(alpha));
+  });
+
+  it("returns an empty list when no glob matches", async () => {
+    const dir = makeTempDir();
+    await expect(
+      loadScenarios({ configDir: dir, scenarios: ["missing/*.mjs"], targets: {} }),
+    ).resolves.toEqual([]);
+  });
+
+  it("rejects duplicate scenario ids across files", async () => {
+    const dir = makeTempDir();
+    writeScenario(dir, "one.mjs", { id: "same", steps: [{ text: "a" }], rubric: "r" });
+    writeScenario(dir, "two.mjs", { id: "same", steps: [{ text: "b" }], rubric: "r" });
+
+    await expect(
+      loadScenarios({ configDir: dir, scenarios: ["scenarios/*.mjs"], targets: {} }),
+    ).rejects.toThrow(/Duplicate scenario id "same"/);
+  });
+
+  it("rejects a scenario whose targets is not a real config target", async () => {
+    const dir = makeTempDir();
+    writeScenario(dir, "alpha.mjs", {
+      id: "alpha",
+      steps: [{ text: "a" }],
+      rubric: "r",
+      targets: ["missing-target"],
+    });
+
+    await expect(
+      loadScenarios({ configDir: dir, scenarios: ["scenarios/*.mjs"], targets: { baseline: {} } }),
+    ).rejects.toThrow(/missing-target/);
+  });
+
+  it("accepts a scenario target that exists in config.targets", async () => {
+    const dir = makeTempDir();
+    writeScenario(dir, "alpha.mjs", {
+      id: "alpha",
+      steps: [{ text: "a" }],
+      rubric: "r",
+      targets: ["baseline"],
+    });
+
+    const scenarios = await loadScenarios({
+      configDir: dir,
+      scenarios: ["scenarios/*.mjs"],
+      targets: { baseline: {} },
+    });
+    expect(scenarios[0]?.targets).toEqual(["baseline"]);
+  });
+
+  it("rejects an invalid scenario file with ScenarioError", async () => {
+    const dir = makeTempDir();
+    writeScenario(dir, "broken.mjs", { id: "Broken Id", steps: [{ text: "a" }], rubric: "r" });
+
+    await expect(
+      loadScenarios({ configDir: dir, scenarios: ["scenarios/*.mjs"], targets: {} }),
+    ).rejects.toThrow(ScenarioError);
+  });
+});

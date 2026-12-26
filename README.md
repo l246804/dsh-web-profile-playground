@@ -22,7 +22,7 @@
 
 ---
 
-**dsh-web-profile-playground** is the unofficial web profile validation playground for DeepSeek Harness plugin authors. It boots the real DSH `web` profile in an isolated Docker worker, seeds a scenario, and hands a verifying agent the URL to drive the real Web UI and judge real session evidence.
+**dsh-web-profile-playground** is the unofficial web profile playground for DeepSeek Harness plugin authors. It prepares an isolated DSH `web` profile worker, seeds a scenario, and hands you or a verifying agent the URL. The playground does not judge; the scenario and your own skill do.
 
 <a id="why-it-exists"></a>
 
@@ -34,19 +34,19 @@ Hand-built HTML selectors and mock pages stop matching the real product. Layouts
 
 ## 🧩 What you get
 
-- **Real, not mocked.** Every run starts the real DSH `web` profile in an isolated Docker worker.
+- **Real, not mocked.** Every worker runs the real DSH `web` profile from a pinned image.
 - **Scenarios, not scripts.** Describe the check in natural-language steps with a rubric.
-- **A verifying agent at the controls.** It gets the URL and operates the actual page.
-- **Real session evidence.** Every run records the evidence and the judgement.
+- **You or a verifying agent at the controls.** Either one gets the URL and operates the actual page.
+- **Evidence stays on disk.** Session files stay in the worker home and can be read after the run.
 
 <a id="how-it-works"></a>
 
 ## 🛠️ How it works
 
-1. **Prepare an isolated Docker worker.** It runs the real DSH `web` profile.
-2. **Write a scenario.** Natural-language steps and a rubric describe the check.
-3. **Let a verifying agent operate the actual page.** It drives the real Web UI from the URL it was handed.
-4. **Record the evidence and judgement.** The run keeps the session evidence and the verdict.
+1. Run `dsh-playground doctor` and `dsh-playground image build` when the image is missing.
+2. Write `playground.config.ts` and a scenario under `scenarios/`.
+3. Run `dsh-playground prepare --target <name> --scenario <id> --json` for a scenario worker, or `prepare --target <name>` for a manual preview.
+4. Read `scenarioFile`, drive the URL with your browser tool, then run `dsh-playground stop`.
 
 <a id="development"></a>
 
@@ -59,7 +59,7 @@ vp test
 vp run build
 ```
 
-See [docs/architecture.md](./docs/architecture.md) for the planned architecture.
+See [docs/architecture.md](./docs/architecture.md) for the implementation map and [docs/design/playground-architecture.zh.md](./docs/design/playground-architecture.zh.md) for the design direction.
 
 > [!NOTE]
-> This is an unofficial community project, not affiliated with DeepSeek. The repository is currently an initial repository skeleton, with no runner implementation yet.
+> This is an unofficial community project, not affiliated with DeepSeek. The repository is in early v0 development.

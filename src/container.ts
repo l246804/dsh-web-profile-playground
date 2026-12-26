@@ -1,0 +1,156 @@
+import { spawnSync } from "node:child_process";
+
+/** The port DSH binds inside the container; bridge mode publishes it on the host. */
+export const CONTAINER_PORT = 8080;
+
+/** The only paths a worker container ever sees. Host paths never leak in. */
+export const CONTAINER_LAYOUT = {
+  home: "/dsh/home",
+  // DSH creates its first workspace under the configured Documents directory.
+  workspace: "/dsh/documents/deepseek-harness/default-workspace",
+  tmp: "/dsh/tmp",
+  runtime: "/dsh/runtime",
+} as const;
+
+export type NetworkMode = "bridge" | "host";
+
+export interface ContainerMount {
+  source: string;
+  target: string;
+  readonly: boolean;
+}
+
+export interface ContainerSpec {
+  name: string;
+  image: string;
+  user: string | null;
+  workdir: string;
+  mounts: ContainerMount[];
+  env: Record<string, string>;
+  networkMode: NetworkMode;
+  hostPort: number;
+  containerPort: number;
+}
+
+/** The four host directories of one worker, the only sources a container may mount. */
+export interface ContainerPaths {
+  home: string;
+  workspace: string;
+  tmp: string;
+  runtime: string;
+}
+
+export interface ContainerSpecInput {
+  /** Worker key; the container name is derived from it so leftovers stay identifiable. */
+  key: string;
+  image: string;
+  paths: ContainerPaths;
+  networkMode: NetworkMode;
+  hostPort: number;
+}
+
+/** The container name of a worker. One derivation, used by the spec and by the worker state. */
+export function containerName(key: string): string {
+  return `dsh-playground-${key}`;
+}
+
+function containerUser(): string | null {
+  if (process.platform !== "linux") return null;
+  const uid = process.getuid?.();
+  const gid = process.getgid?.();
+  if (uid === undefined || gid === undefined) {
+    throw new Error("cannot resolve the Linux host uid/gid for the worker container");
+  }
+  return `${uid}:${gid}`;
+}
+
+/**
+ * Everything the agent may reach is an explicit mount under /dsh: the workspace, the
+ * worker home and the two runtime temp dirs. The repository, the host home and every
+ * other worker's files stay on the host.
+ */
+export function containerSpec(input: ContainerSpecInput): ContainerSpec {
+  const { paths, image, hostPort, networkMode } = input;
+  // Host networking shares the host port space, so the container binds the host port.
+  const containerPort = networkMode === "host" ? hostPort : CONTAINER_PORT;
+  const mounts: ContainerMount[] = [
+    { source: paths.workspace, target: CONTAINER_LAYOUT.workspace, readonly: false },
+    { source: paths.home, target: CONTAINER_LAYOUT.home, readonly: false },
+    { source: paths.tmp, target: CONTAINER_LAYOUT.tmp, readonly: false },
+    { source: paths.runtime, target: CONTAINER_LAYOUT.runtime, readonly: false },
+  ];
+  return {
+    name: containerName(input.key),
+    image,
+    // Docker Desktop maps bind-mount ownership itself; Linux uses the host uid/gid.
+    user: containerUser(),
+    workdir: CONTAINER_LAYOUT.workspace,
+    mounts,
+    env: {
+      DSH_HOME: CONTAINER_LAYOUT.home,
+      HOME: CONTAINER_LAYOUT.home,
+      XDG_RUNTIME_DIR: CONTAINER_LAYOUT.runtime,
+      TMPDIR: CONTAINER_LAYOUT.tmp,
+      DSH_PORT: String(containerPort),
+      ...(networkMode === "host" ? { DSH_HOST: "127.0.0.1" } : {}),
+    },
+    networkMode,
+    hostPort,
+    containerPort,
+  };
+}
+
+/** Pure translation from a spec to `docker run` arguments, kept separate for tests. */
+export function dockerRunArgs(spec: ContainerSpec): string[] {
+  const args = [
+    "run",
+    "--detach",
+    "--name",
+    spec.name,
+    "--read-only",
+    "--init",
+    "--tmpfs",
+    "/tmp:rw,size=512m",
+    "--cap-drop",
+    "ALL",
+    "--security-opt",
+    "no-new-privileges",
+    "--workdir",
+    spec.workdir,
+  ];
+  if (spec.user !== null) args.push("--user", spec.user);
+  for (const mount of spec.mounts) {
+    args.push("-v", `${mount.source}:${mount.target}:${mount.readonly ? "ro" : "rw"}`);
+  }
+  if (spec.networkMode === "bridge") {
+    args.push("--publish", `127.0.0.1:${String(spec.hostPort)}:${String(spec.containerPort)}`);
+  }
+  if (spec.networkMode === "host") args.push("--network", "host");
+  else args.push("--add-host", "host.docker.internal:host-gateway");
+  for (const [key, value] of Object.entries(spec.env)) {
+    args.push("--env", `${key}=${value}`);
+  }
+  args.push(spec.image);
+  return args;
+}
+
+export interface CommandResult {
+  status: number;
+  stdout: string;
+  stderr: string;
+}
+
+/**
+ * Run a container CLI and report what happened. The argv starts with the binary, so a
+ * configured command like ["nerdctl", "--namespace", "dsh-playground"] composes directly.
+ */
+export function runCommand(argv: readonly string[], timeoutMs = 30_000): CommandResult {
+  const [command, ...args] = argv;
+  if (command === undefined) throw new Error("runCommand needs a command to run");
+  const result = spawnSync(command, args, { encoding: "utf8", timeout: timeoutMs });
+  return {
+    status: result.status ?? 1,
+    stdout: result.stdout ?? "",
+    stderr: result.stderr ?? result.error?.message ?? "",
+  };
+}

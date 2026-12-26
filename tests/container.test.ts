@@ -1,0 +1,237 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  CONTAINER_LAYOUT,
+  CONTAINER_PORT,
+  containerSpec,
+  dockerRunArgs,
+  runCommand,
+} from "../src/container.ts";
+
+const PATHS = {
+  home: "/state/abc/home",
+  workspace: "/state/abc/workspace",
+  tmp: "/state/abc/tmp",
+  runtime: "/state/abc/xdg-runtime",
+};
+
+describe("containerSpec", () => {
+  it("mounts only the four worker directories, all writable", () => {
+    const spec = containerSpec({
+      key: "abc123",
+      image: "dsh-playground:1",
+      paths: PATHS,
+      networkMode: "bridge",
+      hostPort: 45123,
+    });
+
+    expect(spec.mounts).toEqual([
+      { source: PATHS.workspace, target: CONTAINER_LAYOUT.workspace, readonly: false },
+      { source: PATHS.home, target: CONTAINER_LAYOUT.home, readonly: false },
+      { source: PATHS.tmp, target: CONTAINER_LAYOUT.tmp, readonly: false },
+      { source: PATHS.runtime, target: CONTAINER_LAYOUT.runtime, readonly: false },
+    ]);
+  });
+
+  it("never mounts the repository or the host home", () => {
+    const spec = containerSpec({
+      key: "abc123",
+      image: "dsh-playground:1",
+      paths: PATHS,
+      networkMode: "bridge",
+      hostPort: 45123,
+    });
+
+    const sources = spec.mounts.map((mount) => mount.source);
+    expect(sources).not.toContain("/home/runner/repo");
+    expect(sources.every((source) => source.startsWith("/state/abc/"))).toBe(true);
+    expect(sources.some((source) => source.includes("node_modules"))).toBe(false);
+  });
+
+  it("maps the container layout onto the fixed /dsh paths", () => {
+    expect(CONTAINER_LAYOUT.home).toBe("/dsh/home");
+    expect(CONTAINER_LAYOUT.workspace).toBe("/dsh/documents/deepseek-harness/default-workspace");
+    expect(CONTAINER_LAYOUT.tmp).toBe("/dsh/tmp");
+    expect(CONTAINER_LAYOUT.runtime).toBe("/dsh/runtime");
+    expect(CONTAINER_PORT).toBe(8080);
+  });
+
+  it("sets the DSH environment for bridge mode", () => {
+    const spec = containerSpec({
+      key: "abc123",
+      image: "dsh-playground:1",
+      paths: PATHS,
+      networkMode: "bridge",
+      hostPort: 45123,
+    });
+
+    expect(spec.env).toEqual({
+      DSH_HOME: "/dsh/home",
+      HOME: "/dsh/home",
+      XDG_RUNTIME_DIR: "/dsh/runtime",
+      TMPDIR: "/dsh/tmp",
+      DSH_PORT: "8080",
+    });
+    expect(spec.env.DSH_HOST).toBeUndefined();
+  });
+
+  it("binds the host port inside the container in host network mode", () => {
+    const spec = containerSpec({
+      key: "abc123",
+      image: "dsh-playground:1",
+      paths: PATHS,
+      networkMode: "host",
+      hostPort: 45123,
+    });
+
+    expect(spec.containerPort).toBe(45123);
+    expect(spec.env.DSH_PORT).toBe("45123");
+    expect(spec.env.DSH_HOST).toBe("127.0.0.1");
+  });
+});
+
+describe("dockerRunArgs", () => {
+  const bridge = containerSpec({
+    key: "abc123",
+    image: "dsh-playground:1",
+    paths: PATHS,
+    networkMode: "bridge",
+    hostPort: 45123,
+  });
+
+  it("starts with run and the hardening flags", () => {
+    const args = dockerRunArgs(bridge);
+
+    expect(args[0]).toBe("run");
+    expect(args).toContain("--detach");
+    expect(args).toContain("--read-only");
+    expect(args).toContain("--init");
+    expect(args).toContain("--cap-drop");
+    expect(args[args.indexOf("--cap-drop") + 1]).toBe("ALL");
+    expect(args).toContain("--security-opt");
+    expect(args[args.indexOf("--security-opt") + 1]).toBe("no-new-privileges");
+    expect(args[args.indexOf("--tmpfs") + 1]).toBe("/tmp:rw,size=512m");
+    expect(args[args.indexOf("--workdir") + 1]).toBe(CONTAINER_LAYOUT.workspace);
+    expect(args[args.indexOf("--name") + 1]).toBe("dsh-playground-abc123");
+  });
+
+  it("ends with the image", () => {
+    expect(dockerRunArgs(bridge).at(-1)).toBe("dsh-playground:1");
+  });
+
+  it("publishes the port on the loopback interface in bridge mode", () => {
+    const args = dockerRunArgs(bridge);
+
+    expect(args).toContain("--publish");
+    expect(args[args.indexOf("--publish") + 1]).toBe("127.0.0.1:45123:8080");
+    expect(args).toContain("--add-host");
+    expect(args[args.indexOf("--add-host") + 1]).toBe("host.docker.internal:host-gateway");
+    expect(args).not.toContain("--network");
+  });
+
+  it("uses the host network and no publish in host mode", () => {
+    const host = containerSpec({
+      key: "abc123",
+      image: "dsh-playground:1",
+      paths: PATHS,
+      networkMode: "host",
+      hostPort: 45123,
+    });
+    const args = dockerRunArgs(host);
+
+    expect(args[args.indexOf("--network") + 1]).toBe("host");
+    expect(args).not.toContain("--publish");
+    expect(args).not.toContain("--add-host");
+  });
+
+  it("passes every mount as a volume flag with its access mode", () => {
+    const args = dockerRunArgs(bridge);
+    const volumes = args.filter((arg, index) => args[index - 1] === "-v");
+
+    expect(volumes).toEqual([
+      `${PATHS.workspace}:${CONTAINER_LAYOUT.workspace}:rw`,
+      `${PATHS.home}:${CONTAINER_LAYOUT.home}:rw`,
+      `${PATHS.tmp}:${CONTAINER_LAYOUT.tmp}:rw`,
+      `${PATHS.runtime}:${CONTAINER_LAYOUT.runtime}:rw`,
+    ]);
+  });
+
+  it("passes every environment entry as an env flag", () => {
+    const args = dockerRunArgs(bridge);
+    const envs = args.filter((arg, index) => args[index - 1] === "--env");
+
+    expect(envs).toEqual([
+      "DSH_HOME=/dsh/home",
+      "HOME=/dsh/home",
+      "XDG_RUNTIME_DIR=/dsh/runtime",
+      "TMPDIR=/dsh/tmp",
+      "DSH_PORT=8080",
+    ]);
+  });
+
+  it("keeps the exact argument order", () => {
+    const args = dockerRunArgs(bridge);
+
+    expect(args).toEqual([
+      "run",
+      "--detach",
+      "--name",
+      "dsh-playground-abc123",
+      "--read-only",
+      "--init",
+      "--tmpfs",
+      "/tmp:rw,size=512m",
+      "--cap-drop",
+      "ALL",
+      "--security-opt",
+      "no-new-privileges",
+      "--workdir",
+      "/dsh/documents/deepseek-harness/default-workspace",
+      ...(process.platform === "linux"
+        ? ["--user", `${process.getuid?.()}:${process.getgid?.()}`]
+        : []),
+      "-v",
+      `${PATHS.workspace}:${CONTAINER_LAYOUT.workspace}:rw`,
+      "-v",
+      `${PATHS.home}:${CONTAINER_LAYOUT.home}:rw`,
+      "-v",
+      `${PATHS.tmp}:${CONTAINER_LAYOUT.tmp}:rw`,
+      "-v",
+      `${PATHS.runtime}:${CONTAINER_LAYOUT.runtime}:rw`,
+      "--publish",
+      "127.0.0.1:45123:8080",
+      "--add-host",
+      "host.docker.internal:host-gateway",
+      "--env",
+      "DSH_HOME=/dsh/home",
+      "--env",
+      "HOME=/dsh/home",
+      "--env",
+      "XDG_RUNTIME_DIR=/dsh/runtime",
+      "--env",
+      "TMPDIR=/dsh/tmp",
+      "--env",
+      "DSH_PORT=8080",
+      "dsh-playground:1",
+    ]);
+  });
+});
+
+describe("runCommand", () => {
+  it("reports the exit status, stdout and stderr of the command", () => {
+    const result = runCommand([
+      process.execPath,
+      "-e",
+      'process.stdout.write("out"); process.stderr.write("err"); process.exit(3);',
+    ]);
+
+    expect(result).toEqual({ status: 3, stdout: "out", stderr: "err" });
+  });
+
+  it("reports a missing binary as a failure instead of throwing", () => {
+    const result = runCommand(["dsh-playground-command-that-does-not-exist"]);
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr.length).toBeGreaterThan(0);
+  });
+});

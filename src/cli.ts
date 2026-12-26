@@ -1,0 +1,252 @@
+#!/usr/bin/env node
+import { defineCommand, runMain } from "citty";
+
+import { loadPlaygroundConfig, type ResolvedPlaygroundConfig } from "./config.ts";
+import { runCommand } from "./container.ts";
+import { buildImage, dshVersion, imageProblems } from "./image.ts";
+import { prepareWorker, stopWorker } from "./prepare.ts";
+import { loadScenarios } from "./scenario.ts";
+import { listWorkerStates, workerKey, workerPaths } from "./worker.ts";
+
+interface CommonArgs {
+  config?: string;
+  json?: boolean;
+}
+
+type Check = { name: string; ok: boolean; detail: string };
+
+function asJson(value: unknown): boolean {
+  return value === true;
+}
+
+function printJson(value: unknown): void {
+  process.stdout.write(`${JSON.stringify(value)}\n`);
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function reportFailure(command: string, error: unknown, json: boolean): void {
+  if (json) {
+    printJson({ ok: false, command, error: { code: "ERROR", message: errorMessage(error) } });
+  } else {
+    console.error(`${command}: ${errorMessage(error)}`);
+  }
+  process.exitCode = 1;
+}
+
+async function readConfig(args: CommonArgs): Promise<ResolvedPlaygroundConfig> {
+  return loadPlaygroundConfig({
+    cwd: process.cwd(),
+    ...(typeof args.config === "string" ? { configFile: args.config } : {}),
+  });
+}
+
+function checkNodeVersion(): Check {
+  const current = process.versions.node;
+  const [major = 0, minor = 0, patch = 0] = current.split(".").map(Number);
+  const ok = major > 24 || (major === 24 && (minor > 22 || (minor === 22 && patch >= 3)));
+  return { name: "node", ok, detail: current };
+}
+
+async function runDoctor(args: CommonArgs): Promise<void> {
+  const json = asJson(args.json);
+  try {
+    const config = await readConfig(args);
+    const checks: Check[] = [checkNodeVersion()];
+
+    const command = config.runtime.containerCommand;
+    const commandResult = runCommand([...command, "--version"], 15_000);
+    checks.push({
+      name: "containerCommand",
+      ok: commandResult.status === 0,
+      detail:
+        commandResult.status === 0
+          ? (commandResult.stdout.trim().split(/\r?\n/)[0] ?? "")
+          : commandResult.stderr.trim() || "command not found",
+    });
+
+    let version: string | null = null;
+    try {
+      version = dshVersion();
+      checks.push({ name: "dsh", ok: true, detail: version });
+    } catch (error) {
+      checks.push({ name: "dsh", ok: false, detail: errorMessage(error) });
+    }
+    if (version !== null && commandResult.status === 0) {
+      const problems = imageProblems(command, version);
+      checks.push({
+        name: "image",
+        ok: problems.length === 0,
+        detail: problems.join("; ") || "ready",
+      });
+    }
+
+    const ok = checks.every((check) => check.ok);
+    if (json) printJson({ ok, command: "doctor", data: { checks } });
+    else
+      for (const check of checks)
+        console.log(`${check.ok ? "ok" : "FAIL"} ${check.name}: ${check.detail}`);
+    if (!ok) process.exitCode = 2;
+  } catch (error) {
+    reportFailure("doctor", error, json);
+  }
+}
+
+const doctor = defineCommand({
+  meta: { name: "doctor", description: "Check the playground environment" },
+  args: {
+    config: { type: "string", description: "Path to playground.config.*" },
+    json: { type: "boolean", description: "Print one JSON object" },
+  },
+  run: ({ args }) => runDoctor(args as CommonArgs),
+});
+
+const imageBuild = defineCommand({
+  meta: { name: "build", description: "Build the worker image" },
+  args: {
+    config: { type: "string", description: "Path to playground.config.*" },
+    json: { type: "boolean", description: "Print one JSON object" },
+  },
+  async run({ args }) {
+    const json = asJson(args.json);
+    try {
+      const config = await readConfig(args as CommonArgs);
+      const tag = buildImage(config.runtime.containerCommand);
+      if (json) printJson({ ok: true, command: "image build", data: { image: tag } });
+      else console.log(tag);
+    } catch (error) {
+      reportFailure("image build", error, json);
+    }
+  },
+});
+
+const image = defineCommand({
+  meta: { name: "image", description: "Worker image commands" },
+  subCommands: { build: imageBuild },
+});
+
+const list = defineCommand({
+  meta: { name: "list", description: "List scenarios and workers" },
+  args: {
+    config: { type: "string", description: "Path to playground.config.*" },
+    json: { type: "boolean", description: "Print one JSON object" },
+  },
+  async run({ args }) {
+    const json = asJson(args.json);
+    try {
+      const config = await readConfig(args as CommonArgs);
+      const scenarios = await loadScenarios(config);
+      const states = listWorkerStates(config.runtime.stateDir);
+      if (json) {
+        printJson({
+          ok: true,
+          command: "list",
+          data: {
+            scenarios: scenarios.map(({ id, file, targets }) => ({
+              id,
+              file,
+              targets: targets ?? null,
+            })),
+            workers: states.map((state) => ({
+              ...state,
+              paths: workerPaths(config.runtime.stateDir, state.key),
+            })),
+          },
+        });
+      } else {
+        for (const scenario of scenarios) console.log(`scenario ${scenario.id}\t${scenario.file}`);
+        for (const state of states)
+          console.log(`worker ${state.key}\t${state.status}\t${state.url ?? ""}`);
+      }
+    } catch (error) {
+      reportFailure("list", error, json);
+    }
+  },
+});
+
+const prepare = defineCommand({
+  meta: { name: "prepare", description: "Create one isolated DSH web profile worker" },
+  args: {
+    config: { type: "string", description: "Path to playground.config.*" },
+    target: { type: "string", description: "Target name", required: true },
+    scenario: { type: "string", description: "Scenario id; omit for manual preview" },
+    reset: { type: "boolean", description: "Rebuild an existing worker" },
+    json: { type: "boolean", description: "Print one JSON object" },
+  },
+  async run({ args }) {
+    const json = asJson(args.json);
+    try {
+      const config = await readConfig(args as CommonArgs);
+      const scenario = args.scenario
+        ? ((await loadScenarios(config)).find((item) => item.id === args.scenario) ?? null)
+        : null;
+      if (args.scenario && scenario === null)
+        throw new Error(`unknown scenario "${args.scenario}"`);
+      if (!config.targets[args.target]) throw new Error(`unknown target "${args.target}"`);
+      const result = await prepareWorker({
+        config,
+        target: args.target,
+        scenario,
+        reset: args.reset,
+      });
+      const data = {
+        key: result.state.key,
+        url: result.url,
+        home: result.paths.home,
+        workspace: result.paths.workspace,
+        stateFile: result.paths.stateFile,
+        scenarioFile: result.scenarioFile,
+      };
+      if (json) printJson({ ok: true, command: "prepare", data });
+      else {
+        console.log(`worker ${data.key}: ${data.url}`);
+        console.log(`  home ${data.home}`);
+        console.log(`  workspace ${data.workspace}`);
+      }
+    } catch (error) {
+      reportFailure("prepare", error, json);
+    }
+  },
+});
+
+const stop = defineCommand({
+  meta: { name: "stop", description: "Stop a worker and keep its files" },
+  args: {
+    config: { type: "string", description: "Path to playground.config.*" },
+    target: { type: "string", description: "Target name" },
+    scenario: { type: "string", description: "Scenario id; omit for manual preview" },
+    all: { type: "boolean", description: "Stop every worker" },
+    json: { type: "boolean", description: "Print one JSON object" },
+  },
+  async run({ args }) {
+    const json = asJson(args.json);
+    try {
+      const config = await readConfig(args as CommonArgs);
+      let keys: string[];
+      if (args.all) {
+        keys = listWorkerStates(config.runtime.stateDir).map((state) => state.key);
+      } else {
+        if (!args.target) throw new Error("pass --target or --all");
+        keys = [workerKey(config.configFile, args.target, args.scenario ?? null)];
+      }
+      const stopped = keys.map((key) => stopWorker(config, key));
+      if (json) printJson({ ok: true, command: "stop", data: { stopped } });
+      else for (const state of stopped) console.log(`stopped ${state.key}`);
+    } catch (error) {
+      reportFailure("stop", error, json);
+    }
+  },
+});
+
+const main = defineCommand({
+  meta: {
+    name: "dsh-playground",
+    version: "0.1.0",
+    description: "Prepare an isolated DSH web profile worker for a scenario or a manual preview",
+  },
+  subCommands: { doctor, image, list, prepare, stop },
+});
+
+void runMain(main);

@@ -22,7 +22,7 @@
 
 ---
 
-**dsh-web-profile-playground** 是面向 DeepSeek Harness 插件作者的非官方 Web Profile 验证场。它在隔离的 Docker worker 中启动真实的 DSH `web` profile，注入场景，再把 URL 交给负责验证的 agent，由它操作真实 Web UI，并依据真实会话证据作出判断。
+**dsh-web-profile-playground** 是面向 DeepSeek Harness 插件作者的非官方 Web Profile 演练场。它准备隔离的 DSH `web` profile worker，注入场景，再把 URL 交给你或验证 agent。它不做判定；场景和你自己的 skill 做。
 
 <a id="why-it-exists"></a>
 
@@ -34,19 +34,19 @@
 
 ## 🧩 你能得到什么
 
-- **真实，不是 mock。** 每次运行都在隔离的 Docker worker 中启动真实的 DSH `web` profile。
+- **真实，不是 mock。** 每个 worker 都从固定镜像运行真实的 DSH `web` profile。
 - **写场景，不写脚本。** 用自然语言步骤和评分标准（rubric）描述要检查的内容。
-- **验证 agent 亲自上手。** 它拿到 URL，直接操作真实页面。
-- **真实会话证据。** 每次运行都记录证据和判定结果。
+- **你或验证 agent 亲自上手。** 拿到 URL，直接操作真实页面。
+- **证据留在盘上。** 会话文件留在 worker home，运行结束后可读。
 
 <a id="how-it-works"></a>
 
 ## 🛠️ 如何工作
 
-1. **准备隔离的 Docker worker。** 里面运行真实的 DSH `web` profile。
-2. **写一个场景。** 用自然语言步骤和评分标准描述要检查的内容。
-3. **让验证 agent 操作真实页面。** 它按拿到的 URL 驱动真实 Web UI。
-4. **记录证据和判断。** 运行留下会话证据和最终判定。
+1. 运行 `dsh-playground doctor`；缺镜像时运行 `dsh-playground image build`。
+2. 写 `playground.config.ts` 和 `scenarios/` 下的场景。
+3. 场景 worker 用 `dsh-playground prepare --target <name> --scenario <id> --json`，手动预览用 `prepare --target <name>`。
+4. 读 `scenarioFile`，用自己的浏览器工具打开 URL，然后 `dsh-playground stop`。
 
 <a id="development"></a>
 
@@ -59,7 +59,7 @@ vp test
 vp run build
 ```
 
-规划中的架构见 [docs/architecture.md](./docs/architecture.md)。
+实现结构见 [docs/architecture.md](./docs/architecture.md)，设计方向见 [docs/design/playground-architecture.zh.md](./docs/design/playground-architecture.zh.md)。
 
 > [!NOTE]
-> 这是一个非官方社区项目，与 DeepSeek 没有关联。仓库目前只是初始仓库骨架，还没有 runner 实现。
+> 这是一个非官方社区项目，与 DeepSeek 没有关联。仓库处于 v0 早期开发阶段。
