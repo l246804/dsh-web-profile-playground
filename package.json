@@ -1,0 +1,63 @@
+{
+  "name": "dsh-web-profile-playground",
+  "version": "0.1.0",
+  "description": "Unofficial web profile playground for DeepSeek Harness plugin authors. Real DSH web profile sessions in isolated Docker workers.",
+  "keywords": [
+    "deepseek-harness",
+    "docker",
+    "dsh",
+    "dsh-plugin",
+    "dsh-testing",
+    "e2e",
+    "playground",
+    "web-profile"
+  ],
+  "homepage": "https://github.com/l246804/dsh-web-profile-playground#readme",
+  "bugs": {
+    "url": "https://github.com/l246804/dsh-web-profile-playground/issues"
+  },
+  "license": "MIT",
+  "author": "leiwang <leiwang2000@foxmail.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/l246804/dsh-web-profile-playground.git"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "main": "./dist/index.mjs",
+  "types": "./dist/index.d.mts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "import": "./dist/index.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "ci": "vp check && vp run typecheck && vp test && vp run build"
+  },
+  "devDependencies": {
+    "@types/node": "^24.1.0",
+    "typescript": "7.0.2",
+    "vite-plus": "1.8.0"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.15.0",
+      "onFail": "download"
+    },
+    "runtime": {
+      "name": "node",
+      "version": "24.22.3",
+      "onFail": "download"
+    }
+  },
+  "engines": {
+    "dsh": ">=0.4.0-alpha.1",
+    "node": ">=24.22.3"
+  },
+  "packageManager": "pnpm@12.15.0"
+}
