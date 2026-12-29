@@ -17,18 +17,24 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 
 import type { ResolvedPlaygroundConfig } from "./config.ts";
 import {
-  containerName,
   CONTAINER_LAYOUT,
+  containerName,
   containerSpec,
   dockerRunArgs,
   runCommand,
+  WORKER_PROFILE_NAME,
   type ContainerMount,
 } from "./container.ts";
 import { ConfigError, EnvironmentError, StartFailedError, UsageError } from "./errors.ts";
 import { currentImageTag, imageProblems } from "./image.ts";
-import { stringifyPatchYaml } from "./patch.ts";
 import type { LoadedScenario } from "./scenario.ts";
-import { mergeSeeds, patchLayersFor, resolveSeedEnv, type MergedSeed } from "./seed.ts";
+import {
+  mergeSeeds,
+  patchLayersFor,
+  resolveSeedEnv,
+  type MergedSeed,
+  type NormalizedFileSeed,
+} from "./seed.ts";
 import {
   acquireLock,
   markFailed,
@@ -116,7 +122,7 @@ function applySeedFiles(root: string, files: Record<string, string>): void {
 function applySeedAssets(
   config: ResolvedPlaygroundConfig,
   root: string,
-  assets: MergedSeed["workspace"]["assets"],
+  assets: NormalizedFileSeed["assets"],
 ): void {
   for (const [name, asset] of Object.entries(assets)) {
     const spec = typeof asset === "string" ? { source: asset } : asset;
@@ -131,36 +137,58 @@ function applySeedAssets(
   }
 }
 
+function applyFileSeed(
+  config: ResolvedPlaygroundConfig,
+  seed: NormalizedFileSeed,
+  root: string,
+  forbiddenPaths: readonly string[] = [],
+): void {
+  for (const forbidden of forbiddenPaths) {
+    if (Object.hasOwn(seed.files, forbidden) || Object.hasOwn(seed.assets, forbidden)) {
+      throw new ConfigError(
+        `seed writes "${forbidden}" directly; use profile.patch to configure patch rows instead`,
+      );
+    }
+  }
+  applySeedFiles(root, seed.files);
+  applySeedAssets(config, root, seed.assets);
+}
+
+/**
+ * Seed workspace, OS home (home) and DSH data home (dshHome) before setup.
+ * profileHome is seeded after profile initialization so setup does not wipe files.
+ */
 export function seedWorkspace(
   config: ResolvedPlaygroundConfig,
   seed: MergedSeed,
   paths: WorkerPaths,
 ): void {
-  applySeedFiles(paths.workspace, seed.workspace.files);
-  applySeedAssets(config, paths.workspace, seed.workspace.assets);
-  applySeedFiles(paths.home, seed.home.files);
-  applySeedAssets(config, paths.home, seed.home.assets);
+  applyFileSeed(config, seed.workspace, paths.workspace);
+  applyFileSeed(config, seed.home, paths.home);
+  applyFileSeed(config, seed.dshHome, paths.dshHome, ["cordis.patch.yml"]);
+}
+
+export function seedProfileHomeFiles(
+  config: ResolvedPlaygroundConfig,
+  seed: MergedSeed,
+  paths: WorkerPaths,
+): void {
+  applyFileSeed(config, seed.profileHome, paths.profileHome, ["cordis.patch.yml", "package.json"]);
 }
 
 /**
  * Initialize the worker's web profile and install its tarballs inside a one-shot container
  * of the worker image. Installing on the host would write host pnpm store paths and tarball
  * paths into the profile, which break when the worker later runs `dsh plugin` in Docker.
- * Then write the two patch layers: isolation baseline in home, user rows in profile.
+ * Then write the two patch layers: isolation baseline in DSH_HOME, user rows in the profile.
  */
 export function seedProfile(
   config: ResolvedPlaygroundConfig,
   seed: MergedSeed,
   paths: WorkerPaths,
 ): void {
-  const profilePatchFile = join(paths.home, "profiles", "web", "cordis.patch.yml");
-  if (existsSync(profilePatchFile)) {
-    throw new ConfigError(
-      "seed writes profiles/web/cordis.patch.yml directly; configure it with profile.patch instead",
-    );
-  }
-
-  const packageStoreDir = join(paths.home, ".playground-packages");
+  const profilePatchFile = join(paths.profileHome, "cordis.patch.yml");
+  const packageStoreDir = join(paths.dshHome, ".playground-packages");
   const containerPackagePaths: string[] = [];
   for (const packagePath of seed.profile.packages) {
     const resolved = resolve(config.configDir, packagePath);
@@ -170,23 +198,30 @@ export function seedProfile(
     mkdirSync(packageStoreDir, { recursive: true });
     const stagedName = `${basename(packagePath, ".tgz")}-${hash.slice(0, 12)}.tgz`;
     copyFileSync(resolved, join(packageStoreDir, stagedName));
-    containerPackagePaths.push(`${CONTAINER_LAYOUT.home}/.playground-packages/${stagedName}`);
+    containerPackagePaths.push(`${CONTAINER_LAYOUT.dshHome}/.playground-packages/${stagedName}`);
     writeFileSync(`${paths.root}/package-${hash.slice(0, 12)}.sha256`, `${hash}  ${packagePath}\n`);
   }
 
   const commands = [
-    "dsh plugin --profile web install",
-    ...containerPackagePaths.map((target) => `dsh plugin --profile web add ${shellQuote(target)}`),
+    `dsh plugin --profile ${WORKER_PROFILE_NAME} install`,
+    ...containerPackagePaths.map(
+      (target) => `dsh plugin --profile ${WORKER_PROFILE_NAME} add ${shellQuote(target)}`,
+    ),
   ];
   runSetupContainer(config, paths, commands.join(" && "));
 
   const layers = patchLayersFor(seed.profile.patch);
   if (layers.profile.length > 0) {
     mkdirSync(dirname(profilePatchFile), { recursive: true });
-    writeFileSync(profilePatchFile, stringifyPatchYaml(layers.profile), "utf8");
+    writeFileSync(profilePatchFile, `${JSON.stringify(layers.profile, null, 2)}\n`, "utf8");
   }
 
-  writeFileSync(join(paths.home, "cordis.patch.yml"), stringifyPatchYaml(layers.home), "utf8");
+  writeFileSync(
+    join(paths.dshHome, "cordis.patch.yml"),
+    `${JSON.stringify(layers.dshHome, null, 2)}\n`,
+    "utf8",
+  );
+  seedProfileHomeFiles(config, seed, paths);
 }
 
 function shellQuote(value: string): string {

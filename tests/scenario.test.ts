@@ -127,7 +127,7 @@ describe("parseScenario", () => {
           files: { "notes.md": "hello" },
           assets: {
             "a.txt": "./fixtures/a.txt",
-            "b.txt": { source: "./fixtures/b.txt", root: "home" },
+            "b.txt": { source: "./fixtures/b.txt", readonly: true },
           },
         },
         targets: ["baseline"],
@@ -138,7 +138,7 @@ describe("parseScenario", () => {
     expect(scenario.workspace?.files).toEqual({ "notes.md": "hello" });
     expect(scenario.workspace?.assets).toEqual({
       "a.txt": "./fixtures/a.txt",
-      "b.txt": { source: "./fixtures/b.txt", root: "home" },
+      "b.txt": { source: "./fixtures/b.txt", readonly: true },
     });
     expect(scenario.targets).toEqual(["baseline"]);
   });
@@ -150,7 +150,7 @@ describe("parseScenario", () => {
           id: "x",
           steps: [{ text: "step" }],
           rubric: "r",
-          workspace: { assets: { "a.txt": { root: "home" } } },
+          workspace: { assets: { "a.txt": { source: "ok", root: "home" } } },
         },
         "/repo/scenarios/x.ts",
       ),

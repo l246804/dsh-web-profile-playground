@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-29.
+Accepted, 2026-12-29. Seed root naming in item 1 is refined by ADR 0002.
 
 ## Context
 

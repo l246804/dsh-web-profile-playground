@@ -10,13 +10,14 @@ import {
 
 const PATHS = {
   home: "/state/abc/home",
+  dshHome: "/state/abc/dsh-home",
   documents: "/state/abc/documents",
   tmp: "/state/abc/tmp",
   runtime: "/state/abc/xdg-runtime",
 };
 
 describe("containerSpec", () => {
-  it("mounts only the four worker directories, all writable", () => {
+  it("mounts the fixed worker directories, all writable", () => {
     const spec = containerSpec({
       key: "abc123",
       image: "dsh-playground:1",
@@ -27,6 +28,7 @@ describe("containerSpec", () => {
 
     expect(spec.mounts).toEqual([
       { source: PATHS.documents, target: CONTAINER_LAYOUT.documents, readonly: false },
+      { source: PATHS.dshHome, target: CONTAINER_LAYOUT.dshHome, readonly: false },
       { source: PATHS.home, target: CONTAINER_LAYOUT.home, readonly: false },
       { source: PATHS.tmp, target: CONTAINER_LAYOUT.tmp, readonly: false },
       { source: PATHS.runtime, target: CONTAINER_LAYOUT.runtime, readonly: false },
@@ -50,6 +52,7 @@ describe("containerSpec", () => {
 
   it("maps the container layout onto the fixed /dsh paths", () => {
     expect(CONTAINER_LAYOUT.home).toBe("/dsh/home");
+    expect(CONTAINER_LAYOUT.dshHome).toBe("/dsh/dsh-home");
     expect(CONTAINER_LAYOUT.documents).toBe("/dsh/documents");
     expect(CONTAINER_LAYOUT.workspace).toBe("/dsh/documents/deepseek-harness/default-workspace");
     expect(CONTAINER_LAYOUT.workspace).toBe(
@@ -70,7 +73,7 @@ describe("containerSpec", () => {
     });
 
     expect(spec.env).toEqual({
-      DSH_HOME: "/dsh/home",
+      DSH_HOME: "/dsh/dsh-home",
       HOME: "/dsh/home",
       XDG_RUNTIME_DIR: "/dsh/runtime",
       TMPDIR: "/dsh/tmp",
@@ -93,7 +96,7 @@ describe("containerSpec", () => {
     expect(spec.env.DSH_HOST).toBe("127.0.0.1");
   });
 
-  it("appends extra mounts after the four fixed ones", () => {
+  it("appends extra mounts after the fixed mounts", () => {
     const extra = { source: "/state/native", target: "/dsh/native", readonly: true };
     const spec = containerSpec({
       key: "abc123",
@@ -104,7 +107,7 @@ describe("containerSpec", () => {
       extraMounts: [extra],
     });
 
-    expect(spec.mounts).toHaveLength(5);
+    expect(spec.mounts).toHaveLength(6);
     expect(spec.mounts.at(-1)).toEqual(extra);
   });
 
@@ -125,7 +128,7 @@ describe("containerSpec", () => {
     });
 
     expect(spec.env.DEEPSEEK_API_KEY).toBe("secret");
-    expect(spec.env.DSH_HOME).toBe("/dsh/home");
+    expect(spec.env.DSH_HOME).toBe("/dsh/dsh-home");
     expect(spec.env.HOME).toBe("/dsh/home");
     expect(spec.env.DSH_PORT).toBe("8080");
     expect(spec.env.DSH_HOST).toBeUndefined();
@@ -192,6 +195,7 @@ describe("dockerRunArgs", () => {
 
     expect(volumes).toEqual([
       `${PATHS.documents}:${CONTAINER_LAYOUT.documents}:rw`,
+      `${PATHS.dshHome}:${CONTAINER_LAYOUT.dshHome}:rw`,
       `${PATHS.home}:${CONTAINER_LAYOUT.home}:rw`,
       `${PATHS.tmp}:${CONTAINER_LAYOUT.tmp}:rw`,
       `${PATHS.runtime}:${CONTAINER_LAYOUT.runtime}:rw`,
@@ -214,7 +218,7 @@ describe("dockerRunArgs", () => {
 
     expect(volumes).toContain("/state/native:/dsh/native:ro");
     expect(envs).toContain("DEEPSEEK_API_KEY=secret");
-    expect(envs).toContain("DSH_HOME=/dsh/home");
+    expect(envs).toContain("DSH_HOME=/dsh/dsh-home");
   });
 
   it("passes every environment entry as an env flag", () => {
@@ -222,7 +226,7 @@ describe("dockerRunArgs", () => {
     const envs = args.filter((arg, index) => args[index - 1] === "--env");
 
     expect(envs).toEqual([
-      "DSH_HOME=/dsh/home",
+      "DSH_HOME=/dsh/dsh-home",
       "HOME=/dsh/home",
       "XDG_RUNTIME_DIR=/dsh/runtime",
       "TMPDIR=/dsh/tmp",
@@ -254,6 +258,8 @@ describe("dockerRunArgs", () => {
       "-v",
       `${PATHS.documents}:${CONTAINER_LAYOUT.documents}:rw`,
       "-v",
+      `${PATHS.dshHome}:${CONTAINER_LAYOUT.dshHome}:rw`,
+      "-v",
       `${PATHS.home}:${CONTAINER_LAYOUT.home}:rw`,
       "-v",
       `${PATHS.tmp}:${CONTAINER_LAYOUT.tmp}:rw`,
@@ -264,7 +270,7 @@ describe("dockerRunArgs", () => {
       "--add-host",
       "host.docker.internal:host-gateway",
       "--env",
-      "DSH_HOME=/dsh/home",
+      "DSH_HOME=/dsh/dsh-home",
       "--env",
       "HOME=/dsh/home",
       "--env",

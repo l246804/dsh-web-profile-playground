@@ -28,14 +28,14 @@ core 只提供让任何一个 Web profile 场景能重复跑起来的机械；�
 1. Worker 的隔离和生命周期。`runtime.containerCommand` 决定用哪个 Docker 兼容 CLI；
    worker 的目录、`state.json`、锁、prepare/stop/list 归 core。
 2. 场景格式。`Scenario` 有 `id`、`steps`、`rubric`、`targets`，以及和 `Target` 相同的
-   seed 字段 `profile`、`workspace`、`home`、`env`、`mounts`。`screenshot` 只写在
+   seed 字段 `profile`、`workspace`、`dshHome`、`home`、`profileHome`、`env`、`mounts`。`screenshot` 只写在
    `steps[i].screenshot`。
 3. 种子。`Target` 和 `Scenario` 共享同一组可选 seed 字段：`profile.packages` 的
    tarball 安装、`profile.patch` 的 loader patch 行、`workspace.files`/`workspace.assets`
-   与 `home.files`/`home.assets` 的文件复制、`env` 环境变量、`mounts` 只读挂载。
-4. 事实交付。URL、worker home 和 workspace 路径、documents 路径、`scenarioFile`、
-   `skillPath`。只打印，不解析。
-5. 一份随包 skill：怎么用 CLI，怎么做完整截图。不定义报告，不定义分析，不做判定。
+   以及四个根目录各自的 `files`/`assets` 文件复制、`env` 环境变量、`mounts` 只读挂载。
+4. 事实交付。URL、`dshHome`、`home`、`profileHome` 和 workspace/documents 路径、`scenarioFile`、
+   `skillPath`、`warnings`。只打印，不解析。
+5. 一份随包 skill：怎么用 CLI、怎么做完整截图、怎么做截图 + 会话日志双观察判定。不定义报告，不定义分析，core 本身不做判定。
 
 这五件事之外，core 只有两条通用管道：c12 读 `playground.config.ts` 并做 schema 校验；
 命令面是 `doctor`、`image build`、`list`、`prepare`、`stop`。`doctor` 只报告，不是必经步，
@@ -54,23 +54,23 @@ core 只提供让任何一个 Web profile 场景能重复跑起来的机械；�
 | web profile 初始配置 | 用户 patch 写 profile 的 `cordis.patch.yml`；core 的隔离基线写 home 层 | `profile.patch` 自己写 |
 | 场景 | `id`、`steps`、`rubric`、`targets` 和共享 seed 字段的字段和校验 | `scenarios/*.ts` 自己写 |
 | 多方案对比 | 定义 `target` 和 `--target` | 自己设 `baseline`、`withPlugin` |
-| 文件资料 | `workspace.files`、`workspace.assets`、`home.files`、`home.assets` 的复制机制 | 列自己的文件 |
+| 文件资料 | `workspace`、`dshHome`、`home`、`profileHome` 四个根目录各自的 `files`/`assets` | 列自己的文件 |
 | 环境变量 | `env`，`"${VAR}"` 从宿主环境解析 | 填 `DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY}"` 等 |
 | 额外只读挂载 | `mounts`，目标在 `/dsh` 下的新顶层路径 | 例如 `/dsh/team-skills` |
 | 判定、分析、报告 | 无，不提供 | 插件侧自己的脚本、模板、skill；core 不定义 report.json，也没有 report 命令 |
 | 缺口、覆盖、覆盖率 | 无，不提供 | 自己的脚本、文档、CI |
-| 插件私有 JSON 设置、团队自定义 preset、共享 skill 目录 | 无 | `home.files`、`profile.patch`、`mounts` 表达 |
+| 插件私有 JSON 设置、团队自定义 preset、共享 skill 目录 | 无 | `dshHome.files`、`profile.patch`、`mounts` 表达 |
 | 浏览器操作 | 无 | 验证 agent 自己的浏览器工具加随包 skill |
 
 一句话记法：core 拥有机制，插件作者拥有策略。core 里不能出现插件名、场景分类、缺口编号。
 
-`Target` 就是一组 seed 字段：`profile`、`workspace`、`home`、`env`、`mounts` 全部可选。
+`Target` 就是一组 seed 字段：`profile`、`workspace`、`dshHome`、`home`、`profileHome`、`env`、`mounts` 全部可选。
 `Scenario` 在 `id`、`steps`、`rubric`、`targets` 之外平铺同一组字段。模型和 provider
 不单独设 block，它就是 `profile.patch` 里的 `agent-default-model` 和 `llm-*` 行。
 
 合并规则：target 的 seed 先应用，scenario 的 seed 后应用。`packages` 拼接去重；`patch`
 里同 `id` 的行由 scenario 覆盖 target，不带 `id` 的行（如 `insert`）追加；
-`workspace.files`、`home.files`、`assets`、`env` 两边声明同一个 key 直接报错，不静默
+四个根目录的 `files`/`assets`（同一目标路径）或 `env` 两边声明同一个 key 直接报错，不静默
 覆盖。所有配置对象是 strict schema：多写或拼错的字段（`package` 少 `s`）报错并指出字段
 路径。`screenshot` 只能写在 `steps[i].screenshot`，取 `"before"`、`"after"` 或 `"both"`。
 
@@ -96,19 +96,20 @@ core 只提供让任何一个 Web profile 场景能重复跑起来的机械；�
   `playground.config.ts`，放在项目里任意位置；所有相对路径相对配置文件所在目录。
 - 不再有 `variant` 和 `environment`，统一成一个 `target`；`--target` 必填。
 - 目录统一放在 `runtime.stateDir`（默认 `.dsh-playground`）下的 `<key>/`：`state.json`、
-  `web.log`、`home/`、`documents/deepseek-harness/default-workspace/`、`tmp/`、`xdg-runtime/`。
+  `web.log`、`dsh-home/`（`DSH_HOME`）、`home/`（OS `HOME`，`~`）、`dsh-home/profiles/web/`
+  （`profileHome`）、`documents/deepseek-harness/default-workspace/`、`tmp/`、`xdg-runtime/`。
   `state.json` 就含 URL。`key` 是 `配置文件绝对路径 + targetId + (scenarioId ?? "preview")`
   的 sha256 前 12 位。`prepare --reset` 先把旧目录移到
   `<stateDir>/archive/<key>-<timestamp>-<pid>/` 再重建，不删证据。
-- 容器里固定的四个根是 `/dsh/home`、`/dsh/documents`、`/dsh/tmp`、`/dsh/runtime`；宿主挂
+- 容器里固定的五个挂载根是 `/dsh/dsh-home`（`DSH_HOME`）、`/dsh/home`（`HOME`）、`/dsh/documents`、`/dsh/tmp`、`/dsh/runtime`；宿主挂
   整个 `/dsh/documents`，默认 workspace 在 `documents/deepseek-harness/default-workspace`
   （容器里是 `/dsh/documents/deepseek-harness/default-workspace`）。`mounts` 可以在 `/dsh`
   下新增不重叠的顶层路径，默认只读。仓库根、宿主 home、scenario/rubric 源文件、别的 worker
-  目录永远不挂。需要预置的资料用 `workspace.assets`、`home.assets` 复制，或者 `mounts`
+  目录永远不挂。需要预置的资料用四个根目录各自的 `assets` 复制，或者 `mounts`
   挂只读目录。
 - 旧的插件包开关、只读资源挂载、插件私有设置文件写入都不是 core 专用概念；它们分别由
   `profile.packages`、`mounts` 加 `profile.patch` 的
-  `@deepseek-ai/dsh-skill-filesystem` 行、`home.files`（例如任意插件自己的 `settings.json`）
+  `@deepseek-ai/dsh-skill-filesystem` 行、`dshHome.files`（例如 `.env` 或任意插件自己的 `settings.json`）
   表达。
 - 从旧的 `variant` 迁移：`adapted` 就是装了被测插件 tarball 的 target，`native` 是空 target。
 

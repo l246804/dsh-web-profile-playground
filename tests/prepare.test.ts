@@ -11,6 +11,7 @@ import {
   findDshUrl,
   normalizeDshUrl,
   prepareWorker,
+  seedProfileHomeFiles,
   seedProfile,
   seedWorkspace,
   stopWorker,
@@ -75,13 +76,13 @@ if (args[0] === "run") {
   if (ep === "sh") {
     const cmdIdx = args.indexOf("-c");
     let script = args[cmdIdx + 1];
-    let home = "";
+    let dshHome = "";
     for (let i = 0; i < args.length; i++) {
-      if (args[i] === "-v" && args[i + 1].endsWith(":/dsh/home:rw")) home = args[i + 1].split(":")[0];
+      if (args[i] === "-v" && args[i + 1].endsWith(":/dsh/dsh-home:rw")) dshHome = args[i + 1].split(":")[0];
     }
-    if (!home) { console.error("missing home mount"); process.exit(3); }
+    if (!dshHome) { console.error("missing dshHome mount"); process.exit(3); }
     if (process.env.DSH_BIN) script = script.replaceAll("dsh plugin", process.env.DSH_BIN + " plugin");
-    const env = { ...process.env, DSH_HOME: home };
+    const env = { ...process.env, DSH_HOME: dshHome };
     try {
       execSync(script, { shell: "/bin/sh", env, stdio: "pipe" });
       process.exit(0);
@@ -122,9 +123,14 @@ describe("seedWorkspace", () => {
           files: { "notes/a.txt": "hello" },
           assets: {
             "asset.txt": "asset.txt",
-            "home-asset/note.txt": { source: "home-asset/note.txt", root: "home" },
           },
         },
+        dshHome: {
+          assets: {
+            "dsh-asset/note.txt": { source: "home-asset/note.txt", readonly: true },
+          },
+        },
+        home: { files: { ".bashrc": "export TEST_HOME=1\n" } },
       },
       join(dir, "scenario.ts"),
     );
@@ -135,7 +141,8 @@ describe("seedWorkspace", () => {
 
     expect(readFileSync(join(paths.workspace, "notes/a.txt"), "utf8")).toBe("hello");
     expect(readFileSync(join(paths.workspace, "asset.txt"), "utf8")).toBe("from disk");
-    expect(readFileSync(join(paths.home, "home-asset/note.txt"), "utf8")).toBe("home text");
+    expect(readFileSync(join(paths.dshHome, "dsh-asset/note.txt"), "utf8")).toBe("home text");
+    expect(readFileSync(join(paths.home, ".bashrc"), "utf8")).toBe("export TEST_HOME=1\n");
   });
 
   it("seeds target workspace and home files even without a scenario", () => {
@@ -146,7 +153,8 @@ describe("seedWorkspace", () => {
         targets: {
           baseline: {
             workspace: { files: { "target.md": "from target" } },
-            home: { files: { ".env": "DEEPSEEK_API_KEY=secret" } },
+            dshHome: { files: { ".env": "DEEPSEEK_API_KEY=secret" } },
+            profileHome: { files: { "notes.txt": "profile note" } },
           },
         },
       },
@@ -156,9 +164,11 @@ describe("seedWorkspace", () => {
     startWorker(paths, { target: "baseline", scenarioId: null });
 
     seedWorkspace(config, mergeSeeds(config.targets.baseline), paths);
+    seedProfileHomeFiles(config, mergeSeeds(config.targets.baseline), paths);
 
     expect(readFileSync(join(paths.workspace, "target.md"), "utf8")).toBe("from target");
-    expect(readFileSync(join(paths.home, ".env"), "utf8")).toBe("DEEPSEEK_API_KEY=secret");
+    expect(readFileSync(join(paths.dshHome, ".env"), "utf8")).toBe("DEEPSEEK_API_KEY=secret");
+    expect(readFileSync(join(paths.profileHome, "notes.txt"), "utf8")).toBe("profile note");
   });
 
   it("copies a directory asset recursively", () => {
@@ -243,11 +253,11 @@ describe("seedProfile", () => {
       else process.env.DSH_BIN = previous;
     }
 
-    const homePatch = JSON.parse(readFileSync(join(paths.home, "cordis.patch.yml"), "utf8"));
+    const homePatch = JSON.parse(readFileSync(join(paths.dshHome, "cordis.patch.yml"), "utf8"));
     expect(homePatch.map((row: { id: string }) => row.id)).toEqual(["hmr", "client-hmr"]);
 
     const profilePatch = JSON.parse(
-      readFileSync(join(paths.home, "profiles", "web", "cordis.patch.yml"), "utf8"),
+      readFileSync(join(paths.profileHome, "cordis.patch.yml"), "utf8"),
     );
     expect(profilePatch).toEqual([
       { id: "workspace-controller", config: { documentsDirectory: "/custom" } },
@@ -263,7 +273,7 @@ describe("seedProfile", () => {
       calls.some(
         (args) =>
           args.includes("add") &&
-          args.some((arg) => arg.startsWith("/dsh/home/.playground-packages/")),
+          args.some((arg) => arg.startsWith("/dsh/dsh-home/.playground-packages/")),
       ),
     ).toBe(true);
   });
@@ -288,7 +298,7 @@ describe("seedProfile", () => {
       else process.env.DSH_BIN = previous;
     }
 
-    const homePatch = JSON.parse(readFileSync(join(paths.home, "cordis.patch.yml"), "utf8"));
+    const homePatch = JSON.parse(readFileSync(join(paths.dshHome, "cordis.patch.yml"), "utf8"));
     expect(homePatch.map((row: { id: string }) => row.id)).toEqual([
       "hmr",
       "client-hmr",

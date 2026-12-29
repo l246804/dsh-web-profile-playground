@@ -111,9 +111,9 @@ dsh-playground stop --target dev --scenario hello
 | 用法或配置错误 | `{ "ok": false, "command": "...", "error": { "code": "USAGE" 或 "CONFIG", "message": "..." } }` | 1 |
 | 环境或启动失败（`ENVIRONMENT`、`START_FAILED`） | 同样的失败信封，命令有数据时带 `data` | 2 |
 
-`doctor --json` 返回 `data.checks` 和 `data.skillPath`；检查失败时退出码 2，`ok: false`，带同样的 `data`。`list --json` 返回 `data.scenarios`、`data.workers` 和 `data.skillPath`。`prepare --json` 返回 `data.key`、`url`、`home`、`workspace`、`documents`、`stateFile`、`scenarioFile`、`skillPath` 和 `warnings`，重置后还带 `archiveDir`。`warnings` 会列出非致命的 DSH 启动告警（例如某个插件激活失败），这类错误不会阻止页面打开。
+`doctor --json` 返回 `data.checks` 和 `data.skillPath`；检查失败时退出码 2，`ok: false`，带同样的 `data`。`list --json` 返回 `data.scenarios`、`data.workers` 和 `data.skillPath`。`prepare --json` 返回 `data.key`、`url`、`workspace`、`documents`、`dshHome`、`home`、`profileHome`、`stateFile`、`scenarioFile`、`skillPath` 和 `warnings`，重置后还带 `archiveDir`。`warnings` 会列出非致命的 DSH 启动告警（例如某个插件激活失败），这类错误不会阻止页面打开。
 
-API key：在宿主环境变量里设 `DEEPSEEK_API_KEY`，再把 target 的 `env` 设为 `{ "DEEPSEEK_API_KEY": "${DEEPSEEK_API_KEY}" }`。CLI 在启动前从宿主环境解析 `${VAR}`，没设会报错。也可以把 `DEEPSEEK_API_KEY=...` 写进 `home.files[".env"]`，DSH 的 credential fallback 会读它。不要在 `.env` 里写 `DSH_HOME` 这类 bootstrap 变量。
+API key：在宿主环境变量里设 `DEEPSEEK_API_KEY`，再把 target 的 `env` 设为 `{ "DEEPSEEK_API_KEY": "${DEEPSEEK_API_KEY}" }`。CLI 在启动前从宿主环境解析 `${VAR}`，没设会报错。也可以把 `DEEPSEEK_API_KEY=...` 写进 `dshHome.files[".env"]`（即 `$DSH_HOME/.env`），DSH 的 credential fallback 会读它。不要在 `.env` 里写 `DSH_HOME` 这类 bootstrap 变量。
 
 <a id="configuration-reference"></a>
 
@@ -131,25 +131,24 @@ API key：在宿主环境变量里设 `DEEPSEEK_API_KEY`，再把 target 的 `en
 
 | Seed 字段 | 形状 | 写到哪里 |
 | --- | --- | --- |
-| `profile.packages` | `string[]` | 相对配置文件的 tarball 路径。core 把副本放进 `<home>/.playground-packages/`，再在 worker 镜像的一次性容器里执行 `dsh plugin --profile web add`，确保容器内 pnpm store 和 tarball 路径持续有效。 |
-| `profile.patch` | patch 行 | 写进 profile 的 `cordis.patch.yml`，设置页读的也是这一层。DSH loader patch 行，包括 `{ insert: [...] }`；`!!js` 表达式用包导出的 `js()` 包裹。 |
-| `workspace.files` | `Record<string, string>` | 写入 worker 默认 workspace 的文本文件。 |
-| `workspace.assets` | `Record<string, string \| { source; root? }>` | 从相对配置文件目录的源文件复制。 |
-| `home.files` | `Record<string, string>` | 写入 `$DSH_HOME` 的文本文件。 |
-| `home.assets` | 同 `workspace.assets` | 复制文件到 `$DSH_HOME`。 |
+| `profile.packages` | `string[]` | 相对配置文件的 tarball 路径。core 把副本放进 `<dshHome>/.playground-packages/`，再在 worker 镜像的一次性容器里执行 `dsh plugin --profile web add`，确保容器内 pnpm store 和 tarball 路径持续有效。 |
+| `profile.patch` | patch 行 | 写进 profile 的 `cordis.patch.yml`（`<profileHome>/cordis.patch.yml`），设置页读的也是这一层。DSH loader patch 行，按 `id` 覆盖或 `{ insert: [...] }`。 |
+| `workspace.files` / `assets` | `Record<string, string>` / `Record<string, string \| { source; readonly? }>` | 写入 worker 默认 workspace（`workspace`，容器内 `/dsh/documents/deepseek-harness/default-workspace`）。 |
+| `dshHome.files` / `assets` | 同上 | 写入 `DSH_HOME`（`dshHome`，容器内 `/dsh/dsh-home`）：`.env`、`$DSH_HOME/AGENTS.md` 全局指令、插件私有设置 JSON。 |
+| `home.files` / `assets` | 同上 | 写入操作系统家目录（`home`，容器内 `HOME`=`/dsh/home`，即 `~`）：`.bashrc`、`.profile`、`~/.agents/skills`。 |
+| `profileHome.files` / `assets` | 同上 | 写入 web profile 目录（`profileHome`，容器内 `/dsh/dsh-home/profiles/web`）。保留文件 `cordis.patch.yml` 和 `package.json` 请分别用 `profile.patch` 和 `profile.packages`。 |
 | `env` | `Record<string, string>` | worker 容器的环境变量。`"${VAR}"` 值从宿主环境解析。 |
 | `mounts` | `Array<{ source; target; readonly? }>` | 额外只读挂载。`source` 相对配置文件。`target` 是 `/dsh` 下的新顶层路径，例如 `/dsh/team-skills`。 |
 
-合并规则：先应用 target 的 seed，再应用 scenario 的 seed。`packages` 拼接并去重。`patch` 中带相同 `id` 的行由 scenario 覆盖 target，不带 `id` 的行（如 `insert` 列表）按顺序追加。两边同时声明同一个 `workspace.files`、`home.files`、`assets` 或 `env` key 时直接报错，不静默覆盖。
+四个根目录的 `files` 都是“相对路径 → 文本内容”，`assets` 都是“相对路径 → 源文件路径（或 `{ source, readonly? }`）”，源路径相对配置文件目录解析。`assets` 一律落在它所在的外层根目录里，因此没有 `root` 字段。
+
+合并规则：先应用 target 的 seed，再应用 scenario 的 seed。`packages` 拼接并去重。`patch` 中带相同 `id` 的行由 scenario 覆盖 target，不带 `id` 的行（如 `insert` 列表）按顺序追加。两边同时声明同一个文件目标路径（任一目录的 `files`/`assets`）、同一个 `env` key 或同一个挂载目标路径时直接报错，不静默覆盖。
 
 所有配置对象都是 strict schema。拼错的字段（用 `package` 代替 `packages`，或顶层 `screenshot`）会报错并指出字段路径。`screenshot` 只能写在 `steps[i].screenshot`，取 `"before"`、`"after"` 或 `"both"`。
 
-### 辅助函数（`defineConfig`、`defineScenario`、`js`）
+### 辅助函数（`defineConfig`、`defineScenario`）
 
-三者都从 `dsh-web-profile-playground` 导出：
-
-- `defineConfig(config)` 和 `defineScenario(scenario)` 是恒等函数，运行时原样返回对象。它们的作用是给编辑器提供字段和枚举值（例如 `screenshot` 的取值）自动补全、编译期检查拼错的字段和多写的顶层键。
-- `js("process.platform === 'win32'")`（或模板标签 ``js`...` ``）用来声明 DSH 的 `!!js` 表达式，只用于 `profile.patch` 里 DSH 会求值的字段（例如 `disabled` 或 `config` 内的值）。普通字符串永远不会被当成代码执行。
+两者都从 `dsh-web-profile-playground` 导出，在运行时都是原样返回输入对象的恒等函数，作用是给编辑器提供字段和枚举值（如 `screenshot`）自动补全和编译期拼写检查。
 
 如果你的配置不解析包名，直接 `export default { ... }` 不写辅助函数也可以，`defineConfig` / `defineScenario` 只增加类型和编辑器提示。
 
@@ -164,7 +163,7 @@ API key：在宿主环境变量里设 `DEEPSEEK_API_KEY`，再把 target 的 `en
 - [01-manual-preview](./examples/01-manual-preview/README.md)：无 scenario 的手动预览；`clean` 和 `seeded` 两个 target；workspace 文件、asset 和 profile patch。
 - [02-scenario-basics](./examples/02-scenario-basics/README.md)：两个自然语言场景，带 rubric、workspace 种子、截图标记，以及模型 key 的两种配法。
 - [03-plugin-sandbox](./examples/03-plugin-sandbox/README.md)：一个真实的最小 DSH 插件 tarball，`baseline` 与 `withPlugin` 两个 target，页面里运行中安装插件。
-- [04-custom-profile](./examples/04-custom-profile/README.md)：不改 core 的深度自定义组合。自研工具插件 tarball、团队 skill 只读挂载、自定义 `agent-preset` 人设与默认 preset、`home.files` 团队规则、`js()` 表达式，以及读取会话日志的插件侧报告脚本。
+- [04-custom-profile](./examples/04-custom-profile/README.md)：不改 core 的深度自定义组合。自研工具插件 tarball、团队 skill 只读挂载、自定义 `agent-preset` 人设与默认 preset、`dshHome.files` 和 `profileHome.files`，以及读取会话日志的插件侧报告脚本。
 
 <a id="how-it-works"></a>
 
@@ -174,13 +173,15 @@ API key：在宿主环境变量里设 `DEEPSEEK_API_KEY`，再把 target 的 `en
 2. `dsh-playground image build` 构建 `dsh-playground:<host-dsh-version>-<arch>`。
 3. 写 `playground.config.ts` 和 `scenarios/` 下的可选 scenario 文件。
 4. `dsh-playground prepare --target <name> [--scenario <id>] --json` 合并 seed 并启动一个 worker。它会等日志里的 URL 能通过 HTTP 访问，最长 120 秒。
-5. 有 `scenarioFile` 就读它。用你的浏览器工具操作 `url`。结束后运行 `dsh-playground stop`。
+5. 有 `scenarioFile` 就读它。按步骤操作 `url`，同时收集截图和 `dshHome` 下的会话日志，对照 `rubric` 判定。结束后运行 `dsh-playground stop`。
 
 <a id="verifying-agent-and-ai-use"></a>
 
 ## 验证 agent 与 AI 使用
 
 包里附带一份 skill：`skills/dsh-web-profile-playground/SKILL.md`。`dsh-playground doctor --json` 和 `dsh-playground list --json` 把它的绝对路径放在 `data.skillPath` 里。`prepare --json` 同时返回 `skillPath` 和绝对的 `scenarioFile`。
+
+skill 里明确规定了 `rubric` 判定的**双观察约定**：验证 agent 必须同时核对**界面表现**（在 `steps[i].screenshot` 标记的位置按展开所有滚动区的完整截图规则截图）和**会话日志证据**（`<dshHome>/sessions/<编码后的工作目录>/<session-id>/session.v4.jsonl.zstd`，检查 `turn/end` 是否为 `completed`、预期工具是否真的调用成功）。只有截图或只有会话日志都不足以判通过。`rubric` 只给验证 agent 看，绝不发给被测会话。
 
 要让 AI agent 从你自己的项目里找到这份 skill，在它的 `AGENTS.md` 加一条简短指引：
 
@@ -195,9 +196,9 @@ Run `dsh-playground doctor --json` and read `data.skillPath`.
 
 worker 镜像是 `dsh-playground:<host-dsh-version>-<arch>`。里面有宿主版本的 DSH、pnpm（corepack 预缓存，只读容器里也能跑）、git 和 ca-certificates。所以可以在运行中的页面里安装或卸载插件。
 
-容器只看到这些路径根：`/dsh/home`、`/dsh/documents`、`/dsh/tmp`、`/dsh/runtime`，还有只读的 `mounts`。`/dsh/documents` 可写，默认 workspace 在 `/dsh/documents/deepseek-harness/default-workspace`。仓库、宿主 home 和别的 worker 都不挂。除了这些挂载和 `/tmp`，根文件系统是只读的。
+容器只看到这些路径根：`/dsh/dsh-home`（`DSH_HOME`）、`/dsh/home`（`HOME`，操作系统家目录）、`/dsh/documents`（默认 workspace 的父目录）、`/dsh/tmp`、`/dsh/runtime`，还有额外的 `mounts`。`/dsh/documents` 可写，默认 workspace 在 `/dsh/documents/deepseek-harness/default-workspace`。仓库、宿主 home 和别的 worker 都不挂。除了这些挂载和 `/tmp`，根文件系统是只读的。
 
-状态在 `stateDir/<key>/`：`state.json`、`web.log`、`home/`、`documents/deepseek-harness/default-workspace/`、`tmp/`、`xdg-runtime/`。`--reset` 把旧目录移到 `stateDir/archive/<key>-<timestamp>/`。
+状态在 `stateDir/<key>/`：`state.json`、`web.log`、`dsh-home/`（`dshHome`）、`home/`（`home`）、`dsh-home/profiles/web/`（`profileHome`）、`documents/deepseek-harness/default-workspace/`、`tmp/`、`xdg-runtime/`。`--reset` 把旧目录移到 `stateDir/archive/<key>-<timestamp>-<pid>/`。
 
 网络：默认 `networkMode: "bridge"` 时，容器里的 `127.0.0.1` 和 `localhost` 指容器自己。宿主机端口上的模型网关，比如 `http://127.0.0.1:8317/v1`，要在 `profile.patch` 的 `baseURL` 写 `http://host.docker.internal:8317/v1`。bridge 模式下 CLI 会加 `--add-host host.docker.internal:host-gateway`。`networkMode: "host"` 时 `127.0.0.1` 可以直接用。CLI 不会改写你的 patch 字符串。
 

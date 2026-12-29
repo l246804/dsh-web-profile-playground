@@ -10,16 +10,16 @@ The repository is a single Vite+ package. `src/` holds the implementation, `test
 
 | Module | Files | Responsibility | Depends on |
 | --- | --- | --- | --- |
-| cli | src/cli.ts | citty commands: doctor, image build, list, prepare, stop; the JSON envelope and exit codes. | config, scenario, container, image, errors, prepare, skill, worker |
+| cli | src/cli.ts | citty commands: doctor, image build, list, prepare, stop; the JSON envelope and exit codes. | config, scenario, container, image, errors, package-meta, prepare, skill, worker |
 | config | src/config.ts | c12 load and zod strict schema for PlaygroundConfig, `defineConfig()`: runtime, targets, scenarios. | errors, seed |
 | scenario | src/scenario.ts | Scenario schema (steps, rubric, targets plus the shared seed fields), `defineScenario()`, glob loading, target checks, load one scenario by id. | config, errors, seed |
-| seed | src/seed.ts | Seed schema (profile, workspace, home, env, mounts), `mergeSeeds`, `patchLayersFor`, env `${VAR}` resolution, the `CORE_PATCH` baseline. | errors, patch |
-| patch | src/patch.ts | `js()` expression marker for DSH `!!js` patch values and `stringifyPatchYaml` serializer. | none |
+| seed | src/seed.ts | Seed schema (profile, workspace, dshHome, home, profileHome, env, mounts), `mergeSeeds`, `patchLayersFor`, env `${VAR}` resolution, the `CORE_PATCH` baseline. | container, errors |
 | container | src/container.ts | containerSpec to dockerRunArgs, extra mounts and env, runCommand. | none |
 | image | src/image.ts | dsh version, image tag, image checks and build. | container |
 | worker | src/worker.ts | Worker state, key, paths, lock and transitions. | container |
-| prepare | src/prepare.ts | mergeSeeds, seedWorkspace, seedProfile (one-shot setup container), start and stop a worker, reset archive. | config, scenario, seed, patch, errors, container, image, worker |
+| prepare | src/prepare.ts | mergeSeeds, seedWorkspace, seedProfile (one-shot setup container), start and stop a worker, reset archive. | config, scenario, seed, errors, container, image, worker |
 | skill | src/skill.ts | Absolute path of the bundled SKILL.md returned as `skillPath`. | none |
+| package-meta | src/package-meta.ts | Reads `package.json` beside `src/` or `dist/` for `PACKAGE_NAME`, `PACKAGE_VERSION`, `CLI_BIN_NAME` and `MIN_NODE_VERSION`. | none |
 | errors | src/errors.ts | PlaygroundError and its exit-code subclasses: USAGE, CONFIG (1), ENVIRONMENT, START_FAILED (2). | none |
 
 The dependency graph shows the call direction:
@@ -51,21 +51,21 @@ A target is a Seed. A scenario is `{ id, steps, rubric, targets? }` plus the sam
 ```text
 playground.config.ts + scenarios/<id>.ts
   -> mergeSeeds
-  -> seedWorkspace (workspace and home files and assets)
-  -> seedProfile (profile packages and patch rows)
+  -> seedWorkspace (workspace, home and dshHome files and assets)
+  -> seedProfile (profile packages, patch layers, then profileHome files)
   -> containerSpec -> container start
 ```
 
 - `profile.packages` concatenates and deduplicates. `profile.patch` keeps one row per `id`: a scenario row with the same `id` replaces the target row. Rows without an `id` (such as `insert` lists) append in order.
-- `workspace.files`, `home.files`, `workspace.assets`, `home.assets` and `env` may not declare the same key from both sides. A conflict throws `ConfigError`.
-- `mounts` from both sides combine. Two mounts with the same `target` conflict. The target is a new top-level path under `/dsh`, for example `/dsh/native`.
-- `MergedSeed.profile.patch` holds only the user's patch rows. `patchLayersFor(userPatch)` maps user rows to the profile layer and `CORE_PATCH` (`hmr` and `client-hmr` disabled, `workspace-controller.documentsDirectory` set to `/dsh/documents`) to the home layer, minus any core row whose `id` the user overrides.
+- Four roots share `{ files, assets }`: `workspace` (container default workspace), `dshHome` (`$DSH_HOME`, `/dsh/dsh-home`), `home` (OS `HOME`, `~`, `/dsh/home`) and `profileHome` (`$DSH_HOME/profiles/web`). `assets` writes into the enclosing root and has no `root` field. A destination path may not be declared twice within or between target and scenario; `env` and mount `target` conflicts also throw `ConfigError`.
+- `mounts` from both sides combine. Two mounts with the same `target` conflict. The target is a new top-level path under `/dsh`, for example `/dsh/team-skills`.
+- `MergedSeed.profile.patch` holds only the user's patch rows. `patchLayersFor(userPatch)` maps user rows to the profile layer (`profileHome/cordis.patch.yml`) and `CORE_PATCH` (`hmr` and `client-hmr` disabled, `workspace-controller.documentsDirectory` set to `/dsh/documents`) to the `DSH_HOME` layer (`dshHome/cordis.patch.yml`), minus any core row whose `id` the user overrides.
 
-`seedWorkspace(config, seed, paths)` writes `workspace.files` and copies `workspace.assets` under `paths.workspace`, then `home.files` and `home.assets` under `paths.home`. An existing file or a path that escapes its root fails.
+`seedWorkspace(config, seed, paths)` writes `workspace`, `home` and `dshHome` files and assets. `dshHome` refuses direct seeding of `cordis.patch.yml` (use `profile.patch`). An existing file or a path that escapes its root fails.
 
-`seedProfile(config, seed, paths)` copies each `profile.packages` tarball into `<home>/.playground-packages/` (kept beside the profile, never in tmpfs), then runs `dsh plugin --profile web install` and `dsh plugin --profile web add <container-path>` inside a one-shot container of the worker image with the worker's mounts and user. Running setup inside Docker keeps pnpm's `storeDir` and `package.json` tarball paths valid inside the worker and avoids needing `pnpm` on the host; it also keeps later in-page `dsh plugin` installs working against the same store. Setup refuses a seed that writes `profiles/web/cordis.patch.yml` directly and tells the caller to use `profile.patch`. After setup it writes `patchLayersFor` to `home/profiles/web/cordis.patch.yml` (the layer the settings page reads) and `home/cordis.patch.yml` (isolation baseline).
+`seedProfile(config, seed, paths)` copies each `profile.packages` tarball into `<dshHome>/.playground-packages/`, then runs `dsh plugin --profile web install` and `dsh plugin --profile web add <container-path>` inside a one-shot container of the worker image with the worker's mounts and user. Running setup inside Docker keeps pnpm's `storeDir` and `package.json` tarball paths valid inside the worker and avoids needing `pnpm` on the host. After setup it writes `patchLayersFor` to `profileHome/cordis.patch.yml` and `dshHome/cordis.patch.yml`, then seeds `profileHome` files and assets (refusing `cordis.patch.yml` and `package.json`).
 
-`resolveSeedEnv` replaces every `"${VAR}"` in `seed.env` with the host value; a missing variable is a `ConfigError`. `resolveSeedMounts` validates each source and turns `seed.mounts` into read-only container mounts unless `readonly: false`. Both lists enter `containerSpec` with the four fixed mounts.
+`resolveSeedEnv` replaces every `"${VAR}"` in `seed.env` with the host value; a missing variable is a `ConfigError`. `resolveSeedMounts` validates each source and turns `seed.mounts` into read-only container mounts unless `readonly: false`. Both lists enter `containerSpec` alongside the five fixed mounts.
 
 ## Worker disk layout
 
@@ -74,6 +74,11 @@ playground.config.ts + scenarios/<id>.ts
   <key>/
     state.json
     web.log
+    dsh-home/
+      profiles/
+        web/
+      cordis.patch.yml
+      sessions/
     home/
     documents/
       deepseek-harness/
@@ -81,14 +86,14 @@ playground.config.ts + scenarios/<id>.ts
     tmp/
     xdg-runtime/
   archive/
-    <key>-<timestamp>/
+    <key>-<timestamp>-<pid>/
 ```
 
-`key` is the first 12 characters of the sha256 of the config file path, the target name and the scenario id (or `preview`). `state.json` holds the status, `containerName` and the URL. `documents` is mounted at `/dsh/documents`; the default workspace is `documents/deepseek-harness/default-workspace`, which the container sees as `/dsh/documents/deepseek-harness/default-workspace`. The other fixed mounts are `/dsh/home`, `/dsh/tmp` and `/dsh/runtime`. `stateDir` defaults to `.dsh-playground` relative to the config file.
+`key` is the first 12 characters of the sha256 of the config file path, the target name and the scenario id (or `preview`). `state.json` holds the status, `containerName` and the URL. Fixed container mounts are `documents` at `/dsh/documents`, `dsh-home` at `/dsh/dsh-home` (`DSH_HOME`), `home` at `/dsh/home` (`HOME`, the OS home), `tmp` at `/dsh/tmp` and `xdg-runtime` at `/dsh/runtime`. `profileHome` is `<dshHome>/profiles/web` inside the `dshHome` mount, so it needs no separate mount. `stateDir` defaults to `.dsh-playground` relative to the config file.
 
 With the default `networkMode: "bridge"`, the container's `127.0.0.1` is the container itself. A host-local model gateway needs `host.docker.internal`; the CLI adds `--add-host host.docker.internal:host-gateway` in bridge mode. With `networkMode: "host"`, `127.0.0.1` names the host. The CLI does not rewrite user patch strings.
 
-`stop` stops the container and keeps every file. `prepare --reset` stops the old container, moves `<stateDir>/<key>` to `<stateDir>/archive/<key>-<timestamp>/` and builds a fresh worker; the move is a rename, or a copy and remove across filesystems. The CLI never deletes the archived evidence.
+`stop` stops the container and keeps every file. `prepare --reset` stops the old container, moves `<stateDir>/<key>` to `<stateDir>/archive/<key>-<timestamp>-<pid>/` and builds a fresh worker; the move is a rename, or a copy and remove across filesystems. The CLI never deletes the archived evidence.
 
 ## Image and lifecycle
 

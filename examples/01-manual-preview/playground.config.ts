@@ -41,16 +41,28 @@ export default defineConfig({
           "fixtures/hello.txt": "./fixtures/hello.txt",
         },
       },
-      home: {
+      dshHome: {
         files: {
           "AGENTS.md":
-            "This DSH home was seeded by examples/01-manual-preview. Reply in the user's language.\n",
+            "This DSH home ($DSH_HOME/AGENTS.md) was seeded by examples/01-manual-preview. Reply in the user's language.\n",
+        },
+      },
+      home: {
+        files: {
+          ".profile": "# Seeded into the container OS home directory (~)\nexport TEAM_EXAMPLE=1\n",
         },
       },
       profile: {
         patch: [
-          { id: "locale", config: { preference: "zh" } },
-          { id: "approval", config: { policy: "never" } },
+          { id: "locale", name: "@deepseek-ai/dsh-client-locale", config: { preference: "zh" } },
+          {
+            id: "permission",
+            name: "@deepseek-ai/dsh-permission-presets",
+            config: {
+              presets: { unattended: { sandbox: "workspace-write", approval: "never" } },
+              defaultPreset: "unattended",
+            },
+          },
           // To try another model, add a row like this:
           // { id: "agent-default-model", name: "@deepseek-ai/dsh-agent-default-model",
           //   config: { provider: "deepseek-official", model: "deepseek-flash", reasoningEffort: "low" } }

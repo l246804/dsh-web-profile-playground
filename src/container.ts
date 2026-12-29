@@ -3,16 +3,36 @@ import { spawnSync } from "node:child_process";
 /** The port DSH binds inside the container; bridge mode publishes it on the host. */
 export const CONTAINER_PORT = 8080;
 
+/** The DSH profile managed by this playground. */
+export const WORKER_PROFILE_NAME = "web";
+
 /** The only paths a worker container ever sees. Host paths never leak in. */
 const CONTAINER_DOCUMENTS = "/dsh/documents";
 export const CONTAINER_LAYOUT = {
+  /** OS user home directory (`HOME`, `os.homedir()`, `~`); default parent of `~/.agents`. */
   home: "/dsh/home",
+  /** DSH data home (`DSH_HOME`); holds profiles/, sessions/, home patch and .env. */
+  dshHome: "/dsh/dsh-home",
   documents: CONTAINER_DOCUMENTS,
   // DSH creates its first workspace under the configured Documents directory.
   workspace: `${CONTAINER_DOCUMENTS}/deepseek-harness/default-workspace`,
   tmp: "/dsh/tmp",
   runtime: "/dsh/runtime",
 } as const;
+
+/** Profile-specific directory inside DSH_HOME (web profile). */
+export const CONTAINER_PROFILE_DIR = `${CONTAINER_LAYOUT.dshHome}/profiles/${WORKER_PROFILE_NAME}`;
+
+/** Names of the four seed roots a target or scenario may write into. */
+export type SeedRoot = "workspace" | "dshHome" | "home" | "profileHome";
+
+/** Container directory that each seed root writes into. */
+export const SEED_ROOT_PATHS: Record<SeedRoot, string> = {
+  workspace: CONTAINER_LAYOUT.workspace,
+  dshHome: CONTAINER_LAYOUT.dshHome,
+  home: CONTAINER_LAYOUT.home,
+  profileHome: CONTAINER_PROFILE_DIR,
+};
 
 export type NetworkMode = "bridge" | "host";
 
@@ -36,7 +56,10 @@ export interface ContainerSpec {
 
 /** The built-in host directories of one worker, always mounted at CONTAINER_LAYOUT paths. */
 export interface ContainerPaths {
+  /** Host directory mounted at CONTAINER_LAYOUT.home (OS HOME). */
   home: string;
+  /** Host directory mounted at CONTAINER_LAYOUT.dshHome (DSH_HOME). */
+  dshHome: string;
   documents: string;
   tmp: string;
   runtime: string;
@@ -81,13 +104,14 @@ export function containerSpec(input: ContainerSpecInput): ContainerSpec {
   const containerPort = networkMode === "host" ? hostPort : CONTAINER_PORT;
   const mounts: ContainerMount[] = [
     { source: paths.documents, target: CONTAINER_LAYOUT.documents, readonly: false },
+    { source: paths.dshHome, target: CONTAINER_LAYOUT.dshHome, readonly: false },
     { source: paths.home, target: CONTAINER_LAYOUT.home, readonly: false },
     { source: paths.tmp, target: CONTAINER_LAYOUT.tmp, readonly: false },
     { source: paths.runtime, target: CONTAINER_LAYOUT.runtime, readonly: false },
     ...(input.extraMounts ?? []),
   ];
   const coreEnv: Record<string, string> = {
-    DSH_HOME: CONTAINER_LAYOUT.home,
+    DSH_HOME: CONTAINER_LAYOUT.dshHome,
     HOME: CONTAINER_LAYOUT.home,
     XDG_RUNTIME_DIR: CONTAINER_LAYOUT.runtime,
     TMPDIR: CONTAINER_LAYOUT.tmp,
@@ -122,7 +146,7 @@ export function containerSpec(input: ContainerSpecInput): ContainerSpec {
   };
 }
 
-/** Pure translation from a spec to `docker run` arguments, kept separate for tests. */
+/** Pure translation from a spec to a Docker-compatible run argv, kept separate for tests. */
 export function dockerRunArgs(spec: ContainerSpec): string[] {
   const args = [
     "run",

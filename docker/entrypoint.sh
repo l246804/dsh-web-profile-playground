@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 
-: "${DSH_HOME:=/dsh/home}"
-: "${HOME:=$DSH_HOME}"
+: "${DSH_HOME:=/dsh/dsh-home}"
+: "${HOME:=/dsh/home}"
 : "${XDG_RUNTIME_DIR:=/dsh/runtime}"
 : "${TMPDIR:=/dsh/tmp}"
 : "${DSH_PORT:=8080}"

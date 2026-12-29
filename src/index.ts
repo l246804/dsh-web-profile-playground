@@ -1,4 +1,4 @@
-export const PACKAGE_NAME = "dsh-web-profile-playground";
+export { PACKAGE_NAME } from "./package-meta.ts";
 
 export {
   ConfigError,
@@ -20,6 +20,6 @@ export { buildImage, currentImageTag, imageProblems, imageTag } from "./image.ts
 export { listWorkerStates, readWorkerState, workerKey, workerPaths } from "./worker.ts";
 export type { WorkerState, WorkerPaths } from "./worker.ts";
 export { skillFilePath } from "./skill.ts";
-export { js, PatchJsExpression } from "./patch.ts";
+export { PACKAGE_VERSION } from "./package-meta.ts";
 export { CORE_PATCH, mergeSeeds } from "./seed.ts";
 export type { MergedSeed, PatchRow, Seed, SeedMount } from "./seed.ts";

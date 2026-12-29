@@ -32,7 +32,7 @@ dsh-playground prepare --target baseline
 镜像里预装了 pnpm 和 git（pnpm 用 corepack 预缓存，只读根文件系统里也能跑）。所以不需要重启 worker，直接在页面的插件管理页或设置里装本地包：
 
 1. `dsh-playground prepare --target baseline` 起一个空演练场，拿到 `url`、`home`。
-2. 把 `vendor/dsh-playground-hello-0.1.0.tgz` 复制到该 worker 的 `home` 目录。宿主路径就是 `prepare` 输出的 `data.home`，容器里是 `/dsh/home`。
+2. 把 `vendor/dsh-playground-hello-0.1.0.tgz` 复制到该 worker 的 `dshHome` 目录。宿主路径就是 `prepare` 输出的 `data.dshHome`（容器里是 `/dsh/dsh-home`）。
 3. 在 Web UI 的插件管理页选择从本地包安装，填容器内路径 `/dsh/home/dsh-playground-hello-0.1.0.tgz`。
 4. 卸载也在同一个页面做。
 

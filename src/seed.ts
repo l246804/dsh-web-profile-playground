@@ -1,13 +1,13 @@
 import { z } from "zod";
 
+import { CONTAINER_LAYOUT, SEED_ROOT_PATHS, type SeedRoot } from "./container.ts";
 import { ConfigError } from "./errors.ts";
-import { PatchJsExpression } from "./patch.ts";
 
 const PatchOverrideSchema = z
   .looseObject({
     id: z.string().min(1).optional(),
     name: z.string().min(1).optional(),
-    disabled: z.union([z.boolean(), z.instanceof(PatchJsExpression)]).optional(),
+    disabled: z.boolean().optional(),
     insert: z.array(z.record(z.string(), z.unknown())).min(1).optional(),
   })
   .refine((row) => row.id !== undefined || row.insert !== undefined, {
@@ -26,23 +26,24 @@ export const SeedAssetSchema = z.union([
   z.string().min(1),
   z.strictObject({
     source: z.string().min(1),
-    root: z.enum(["workspace", "home"]).optional(),
     readonly: z.boolean().optional(),
   }),
 ]);
 export type SeedAsset = z.infer<typeof SeedAssetSchema>;
 
-export const WorkspaceSeedSchema = z.strictObject({
+export const FileSeedSchema = z.strictObject({
   files: z.record(z.string(), z.string()).optional(),
   assets: z.record(z.string(), SeedAssetSchema).optional(),
 });
-export type WorkspaceSeed = z.infer<typeof WorkspaceSeedSchema>;
+export type FileSeed = z.infer<typeof FileSeedSchema>;
 
-export const HomeSeedSchema = z.strictObject({
-  files: z.record(z.string(), z.string()).optional(),
-  assets: z.record(z.string(), SeedAssetSchema).optional(),
-});
-export type HomeSeed = z.infer<typeof HomeSeedSchema>;
+/** Ordered list of the four seed roots that take `{ files, assets }`. */
+export const SEED_ROOTS = [
+  "workspace",
+  "dshHome",
+  "home",
+  "profileHome",
+] as const satisfies readonly SeedRoot[];
 
 export const ProfileSeedSchema = z.strictObject({
   packages: z.array(z.string().min(1)).optional(),
@@ -50,12 +51,18 @@ export const ProfileSeedSchema = z.strictObject({
 });
 export type ProfileSeed = z.infer<typeof ProfileSeedSchema>;
 
-const RESERVED_MOUNT_TARGETS = new Set(["/dsh/home", "/dsh/documents", "/dsh/tmp", "/dsh/runtime"]);
+const RESERVED_MOUNT_TARGETS = new Set<string>([
+  CONTAINER_LAYOUT.documents,
+  CONTAINER_LAYOUT.dshHome,
+  CONTAINER_LAYOUT.home,
+  CONTAINER_LAYOUT.tmp,
+  CONTAINER_LAYOUT.runtime,
+]);
 
 /** A custom mount may only open a new top-level directory under /dsh. */
 export function mountTargetProblem(target: string): string | null {
   if (!/^\/dsh\/[^/]+$/.test(target)) {
-    return 'mount target must be a top-level directory under /dsh (for example "/dsh/native")';
+    return 'mount target must be a top-level directory under /dsh (for example "/dsh/team-skills")';
   }
   if (RESERVED_MOUNT_TARGETS.has(target)) {
     return `mount target ${target} collides with a built-in worker mount`;
@@ -82,8 +89,10 @@ export const SeedMountsSchema = z.array(SeedMountSchema).superRefine((mounts, ct
 /** The fields a target and a scenario share: everything a worker is seeded with. */
 export const SeedFields = z.strictObject({
   profile: ProfileSeedSchema.optional(),
-  workspace: WorkspaceSeedSchema.optional(),
-  home: HomeSeedSchema.optional(),
+  workspace: FileSeedSchema.optional(),
+  dshHome: FileSeedSchema.optional(),
+  home: FileSeedSchema.optional(),
+  profileHome: FileSeedSchema.optional(),
   env: z.record(z.string(), z.string()).optional(),
   mounts: SeedMountsSchema.optional(),
 });
@@ -96,19 +105,28 @@ export type Seed = z.infer<typeof SeedFields>;
 export const CORE_PATCH: readonly PatchRow[] = [
   { id: "hmr", disabled: true },
   { id: "client-hmr", disabled: true },
-  { id: "workspace-controller", config: { documentsDirectory: "/dsh/documents" } },
+  { id: "workspace-controller", config: { documentsDirectory: CONTAINER_LAYOUT.documents } },
 ];
+
+export type NormalizedFileSeed = {
+  files: Record<string, string>;
+  assets: Record<string, SeedAsset>;
+};
 
 export interface MergedSeed {
   profile: { packages: string[]; patch: PatchRow[] };
-  workspace: { files: Record<string, string>; assets: Record<string, SeedAsset> };
-  home: { files: Record<string, string>; assets: Record<string, SeedAsset> };
+  workspace: NormalizedFileSeed;
+  dshHome: NormalizedFileSeed;
+  home: NormalizedFileSeed;
+  profileHome: NormalizedFileSeed;
   env: Record<string, string>;
   mounts: SeedMount[];
 }
 
 export interface PreparedPatchLayers {
-  home: PatchRow[];
+  /** Home layer (`$DSH_HOME/cordis.patch.yml`, i.e. dshHome/cordis.patch.yml). */
+  dshHome: PatchRow[];
+  /** Profile layer (`$DSH_HOME/profiles/web/cordis.patch.yml`, i.e. profileHome). */
   profile: PatchRow[];
 }
 
@@ -116,38 +134,62 @@ export function patchRowId(row: { id?: string }): string | undefined {
   return row.id;
 }
 
-type NormalizedAsset = { source: string; root: "workspace" | "home"; readonly?: boolean };
+type FileEntry = { kind: "inline"; value: string } | { kind: "asset"; value: SeedAsset };
 
-function normalizeAsset(asset: SeedAsset, defaultRoot: "workspace" | "home"): NormalizedAsset {
-  if (typeof asset === "string") return { source: asset, root: defaultRoot };
-  return { ...asset, root: asset.root ?? defaultRoot };
-}
-
-type SeedFileEntry = { kind: "inline" | "asset"; value: string | NormalizedAsset };
-
-function seedFileEntries(seed: Seed | undefined): Map<string, SeedFileEntry> {
-  const entries = new Map<string, SeedFileEntry>();
-  const add = (key: string, entry: SeedFileEntry): void => {
-    if (entries.has(key)) {
-      throw new ConfigError(`seed path conflict: "${key.split("\0")[1]}" is declared twice`);
+function mergeRootFiles(
+  root: SeedRoot,
+  target: FileSeed | undefined,
+  scenario: FileSeed | undefined,
+): NormalizedFileSeed {
+  const merged = new Map<string, { group: "files" | "assets"; entry: FileEntry }>();
+  const add = (
+    key: string,
+    group: "files" | "assets",
+    entry: FileEntry,
+    fromScenario: boolean,
+  ): void => {
+    const mapKey = `${group}\0${key}`;
+    const existing = merged.get(mapKey);
+    if (existing !== undefined) {
+      if (!fromScenario) {
+        throw new ConfigError(`seed path conflict within target: "${key}" is declared twice`);
+      }
+      throw new ConfigError(
+        `seed conflict: ${root}.${group} path "${key}" is declared by both the target and the scenario`,
+      );
     }
-    entries.set(key, entry);
+    // Also reject an inline file colliding with an asset at the same destination path.
+    const otherGroup = group === "files" ? "assets" : "files";
+    if (merged.has(`${otherGroup}\0${key}`)) {
+      throw new ConfigError(
+        fromScenario
+          ? `seed conflict: ${root} path "${key}" is declared by both the target and the scenario`
+          : `seed conflict within ${root}: "${key}" is declared in both files and assets`,
+      );
+    }
+    merged.set(mapKey, { group, entry });
   };
-  for (const [path, content] of Object.entries(seed?.workspace?.files ?? {})) {
-    add(`workspace\0${path}`, { kind: "inline", value: content });
+
+  for (const [path, content] of Object.entries(target?.files ?? {})) {
+    add(path, "files", { kind: "inline", value: content }, false);
   }
-  for (const [path, asset] of Object.entries(seed?.workspace?.assets ?? {})) {
-    const normalized = normalizeAsset(asset, "workspace");
-    add(`${normalized.root}\0${path}`, { kind: "asset", value: normalized });
+  for (const [path, asset] of Object.entries(target?.assets ?? {})) {
+    add(path, "assets", { kind: "asset", value: asset }, false);
   }
-  for (const [path, content] of Object.entries(seed?.home?.files ?? {})) {
-    add(`home\0${path}`, { kind: "inline", value: content });
+  for (const [path, content] of Object.entries(scenario?.files ?? {})) {
+    add(path, "files", { kind: "inline", value: content }, true);
   }
-  for (const [path, asset] of Object.entries(seed?.home?.assets ?? {})) {
-    const normalized = normalizeAsset(asset, "home");
-    add(`${normalized.root}\0${path}`, { kind: "asset", value: normalized });
+  for (const [path, asset] of Object.entries(scenario?.assets ?? {})) {
+    add(path, "assets", { kind: "asset", value: asset }, true);
   }
-  return entries;
+
+  const result: NormalizedFileSeed = { files: {}, assets: {} };
+  for (const [mapKey, { group, entry }] of merged) {
+    const path = mapKey.slice(mapKey.indexOf("\0") + 1);
+    if (group === "files") result.files[path] = (entry as { value: string }).value;
+    else result.assets[path] = (entry as { value: SeedAsset }).value;
+  }
+  return result;
 }
 
 function mergeUserPatch(target: readonly PatchRow[], scenario: readonly PatchRow[]): PatchRow[] {
@@ -213,46 +255,36 @@ export function mergeSeeds(target: Seed | undefined, scenario?: Seed): MergedSee
   ];
   const userPatch = mergeUserPatch(target?.profile?.patch ?? [], scenario?.profile?.patch ?? []);
 
-  const entries = seedFileEntries(target);
-  for (const [key, entry] of seedFileEntries(scenario)) {
-    if (entries.has(key)) {
-      throw new ConfigError(
-        `seed conflict: "${key.split("\0")[1]}" is declared by both the target and the scenario`,
-      );
-    }
-    entries.set(key, entry);
-  }
-
-  const workspace = {
-    files: {} as Record<string, string>,
-    assets: {} as Record<string, SeedAsset>,
-  };
-  const home = { files: {} as Record<string, string>, assets: {} as Record<string, SeedAsset> };
-  for (const [key, entry] of entries) {
-    const [root, path] = key.split("\0") as ["workspace" | "home", string];
-    const section = root === "workspace" ? workspace : home;
-    if (entry.kind === "inline") section.files[path] = entry.value as string;
-    else section.assets[path] = entry.value as NormalizedAsset;
-  }
-
   return {
     profile: { packages, patch: userPatch },
-    workspace,
-    home,
+    workspace: mergeRootFiles("workspace", target?.workspace, scenario?.workspace),
+    dshHome: mergeRootFiles("dshHome", target?.dshHome, scenario?.dshHome),
+    home: mergeRootFiles("home", target?.home, scenario?.home),
+    profileHome: mergeRootFiles("profileHome", target?.profileHome, scenario?.profileHome),
     env: mergeEnv(target?.env, scenario?.env),
     mounts: mergeMounts(target?.mounts, scenario?.mounts),
   };
 }
 
+/** Host path inside WorkerPaths corresponding to each seed root. */
+export const HOST_ROOT_KEYS = {
+  workspace: "workspace",
+  dshHome: "dshHome",
+  home: "home",
+  profileHome: "profileHome",
+} as const;
+
+export { SEED_ROOT_PATHS };
+
 /**
  * Split user patch rows into the two file layers DSH reads. User rows go to the profile
- * patch so the Settings page sees them; isolation rows go to the home patch except when a
- * user row overrides the same id.
+ * patch so the Settings page sees them; isolation rows go to $DSH_HOME/cordis.patch.yml
+ * except when a user row overrides the same id.
  */
 export function patchLayersFor(userPatch: readonly PatchRow[]): PreparedPatchLayers {
   const overridden = new Set(userPatch.map(patchRowId).filter((id) => id !== undefined));
   return {
-    home: CORE_PATCH.filter((row) => !overridden.has(patchRowId(row) ?? "")),
+    dshHome: CORE_PATCH.filter((row) => !overridden.has(patchRowId(row) ?? "")),
     profile: [...userPatch],
   };
 }

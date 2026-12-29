@@ -65,6 +65,8 @@ describe("workerPaths", () => {
     expect(paths.stateFile).toBe(join(stateDir, "abc123", "state.json"));
     expect(paths.logFile).toBe(join(stateDir, "abc123", "web.log"));
     expect(paths.home).toBe(join(stateDir, "abc123", "home"));
+    expect(paths.dshHome).toBe(join(stateDir, "abc123", "dsh-home"));
+    expect(paths.profileHome).toBe(join(stateDir, "abc123", "dsh-home", "profiles", "web"));
     expect(paths.documents).toBe(join(stateDir, "abc123", "documents"));
     expect(paths.workspace).toBe(
       join(stateDir, "abc123", "documents", "deepseek-harness", "default-workspace"),
@@ -147,7 +149,13 @@ describe("worker state", () => {
     const paths = workerPaths(stateDir, "abc123");
     startWorker(paths, { target: "baseline", scenarioId: "s1" });
 
-    for (const directory of [paths.home, paths.documents, paths.workspace, paths.tmp]) {
+    for (const directory of [
+      paths.home,
+      paths.dshHome,
+      paths.documents,
+      paths.workspace,
+      paths.tmp,
+    ]) {
       expect(existsSync(directory)).toBe(true);
       expect(statSync(directory).isDirectory()).toBe(true);
     }

@@ -5,6 +5,13 @@ import { loadPlaygroundConfig, type ResolvedPlaygroundConfig } from "./config.ts
 import { runCommand } from "./container.ts";
 import { PlaygroundError, UsageError } from "./errors.ts";
 import { buildImage, dshVersion, imageProblems } from "./image.ts";
+import {
+  CLI_BIN_NAME,
+  MIN_NODE_VERSION,
+  PACKAGE_DESCRIPTION,
+  PACKAGE_VERSION,
+  versionAtLeast,
+} from "./package-meta.ts";
 import { prepareWorker, stopWorker } from "./prepare.ts";
 import { loadScenarioById, loadScenarios } from "./scenario.ts";
 import { skillFilePath } from "./skill.ts";
@@ -49,9 +56,12 @@ async function readConfig(args: CommonArgs): Promise<ResolvedPlaygroundConfig> {
 
 function checkNodeVersion(): Check {
   const current = process.versions.node;
-  const [major = 0, minor = 0, patch = 0] = current.split(".").map(Number);
-  const ok = major > 24 || (major === 24 && (minor > 22 || (minor === 22 && patch >= 3)));
-  return { name: "node", ok, detail: current };
+  const ok = versionAtLeast(current, MIN_NODE_VERSION);
+  return {
+    name: "node",
+    ok,
+    detail: ok ? current : `${current} (requires >=${MIN_NODE_VERSION})`,
+  };
 }
 
 function parsePort(value: string | undefined): number | undefined {
@@ -230,6 +240,8 @@ const prepare = defineCommand({
         key: result.state.key,
         url: result.url,
         home: result.paths.home,
+        dshHome: result.paths.dshHome,
+        profileHome: result.paths.profileHome,
         workspace: result.paths.workspace,
         documents: result.paths.documents,
         stateFile: result.paths.stateFile,
@@ -241,9 +253,10 @@ const prepare = defineCommand({
       if (json) printJson({ ok: true, command: "prepare", data });
       else {
         console.log(`worker ${data.key}: ${data.url}`);
-        console.log(`  home ${data.home}`);
         console.log(`  workspace ${data.workspace}`);
-        console.log(`  documents ${data.documents}`);
+        console.log(`  dshHome ${data.dshHome}`);
+        console.log(`  home ${data.home}`);
+        console.log(`  profileHome ${data.profileHome}`);
         if (data.archiveDir !== undefined) console.log(`  archived ${data.archiveDir}`);
         console.log(`skill ${skillPath}`);
         for (const warning of data.warnings) console.log(`warning ${warning}`);
@@ -285,9 +298,9 @@ const stop = defineCommand({
 
 const main = defineCommand({
   meta: {
-    name: "dsh-playground",
-    version: "0.1.0",
-    description: "Prepare an isolated DSH web profile worker for a scenario or a manual preview",
+    name: CLI_BIN_NAME,
+    version: PACKAGE_VERSION,
+    description: PACKAGE_DESCRIPTION,
   },
   subCommands: { doctor, image, list, prepare, stop },
 });

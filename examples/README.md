@@ -7,7 +7,7 @@
 | [01-manual-preview](./01-manual-preview/README.md) | 无 scenario 的手动预览；`clean` 与 `seeded` 两个 target | 否 | 否 | `dsh-playground prepare --target seeded` |
 | [02-scenario-basics](./02-scenario-basics/README.md) | 两个普通场景：steps、rubric、workspace 种子、截图标记 | 是 | 否 | `dsh-playground prepare --target unattended --scenario workspace-note --json` |
 | [03-plugin-sandbox](./03-plugin-sandbox/README.md) | tarball 预装插件，`baseline` 与 `withPlugin` 对比，页面里运行中安装插件 | 否 | 是 | `node scripts/pack-plugin.mjs && dsh-playground prepare --target withPlugin` |
-| [04-custom-profile](./04-custom-profile/README.md) | 深度自定义组合：自研工具插件、团队 skill 只读挂载、自定义 Agent preset（人设 + 默认 preset）、home 文件、`js()` 表达式和插件侧报告脚本 | 是 | 是 | `node scripts/pack-toolkit.mjs && dsh-playground prepare --target teamReviewer --scenario custom-reviewer-preset --json > prepare.json` |
+| [04-custom-profile](./04-custom-profile/README.md) | 深度自定义组合：自研工具插件、团队 skill 只读挂载、自定义 Agent preset（人设 + 默认 preset）、`dshHome`/`profileHome` 文件和插件侧报告脚本 | 是 | 是 | `node scripts/pack-toolkit.mjs && dsh-playground prepare --target teamReviewer --scenario custom-reviewer-preset --json > prepare.json` |
 
 ## 通用前置条件
 

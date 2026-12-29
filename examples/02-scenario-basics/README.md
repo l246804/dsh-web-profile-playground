@@ -14,7 +14,7 @@
 `unattended` 的 `env` 写的是 `DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY}"`。CLI 在启动前从宿主环境解析这个引用，读不到就报错。
 
 1. 推荐：在宿主设 `DEEPSEEK_API_KEY`，例如 `export DEEPSEEK_API_KEY=...`。也可以把 `.env.example` 复制成 `.env` 并填 key，`playground.config.ts` 在加载时读它。
-2. 另一种：在 target 的 `home.files` 放 `.env`，内容写 `DEEPSEEK_API_KEY=...`。DSH 的 credential fallback 会读它。不要在 `.env` 里写 `DSH_HOME` 这类 bootstrap-only 变量。
+2. 另一种：在 target 的 `dshHome.files` 放 `.env`，内容写 `DEEPSEEK_API_KEY=...`（DSH 会读取 `$DSH_HOME/.env` 作为 credential fallback）。不要在 `.env` 里写 `DSH_HOME` 这类 bootstrap-only 变量。
 
 ## 运行
 

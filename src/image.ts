@@ -2,8 +2,9 @@ import { fileURLToPath } from "node:url";
 
 import { runCommand } from "./container.ts";
 import { EnvironmentError } from "./errors.ts";
+import { CLI_BIN_NAME } from "./package-meta.ts";
 
-export const IMAGE_REPOSITORY = "dsh-playground";
+export const IMAGE_REPOSITORY = CLI_BIN_NAME;
 
 /** Docker's architecture names, kept aligned with process.arch for local builds. */
 export function hostArch(): "amd64" | "arm64" {

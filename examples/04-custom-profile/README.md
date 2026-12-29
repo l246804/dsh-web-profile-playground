@@ -10,7 +10,7 @@
    - 用 `{ insert: [...] }` 声明一行 `@deepseek-ai/dsh-agent-preset`，组成一个叫 `team-reviewer` 的自定义 Agent preset（自带人设提示词、文件读取工具、skill 发现目录 `customSkillDirs: ["/dsh/team-skills"]` 和 `skill` 工具）；
    - 修改 `agent-preset-registry` 把默认 preset 改成 `team-reviewer`；
    - 设置默认模型和无人值守权限，让验证 agent 自己就能把场景跑完。
-4. **`home.files`**：往 `$DSH_HOME/AGENTS.md` 写团队规则文件。
+4. **`dshHome.files` 和 `profileHome.files`**：分别往 `$DSH_HOME/AGENTS.md` 写团队规则文件，往 `$DSH_HOME/profiles/web/team-profile-notes.md` 写 profile 附属说明。
 5. **插件侧报告脚本** `scripts/summarize.mjs`：在 playground 之外读取 `prepare.json` 和 worker 的 `home/sessions/**/*.jsonl.zstd`，检查会话里是否真的调了 `review_checklist`、是否把 token 泄漏标成了 `P0`，输出 `report.json`。core 完全不感知这个脚本。
 
 ## 准备 tarball
@@ -67,13 +67,3 @@ node ../../dist/cli.mjs stop --all
   ```
 
   同时 `env` 里传上 `LOCAL_LLM_KEY: "${LOCAL_LLM_KEY}"`。
-
-## 附带演示：`js()` 表达式
-
-`crossPlatform` target 演示了 `js` 辅助函数（`import { js } from "dsh-web-profile-playground"`）：
-
-```ts
-{ id: "tool-bash", name: "@deepseek-ai/dsh-tool-bash", disabled: js`process.platform === "win32"` }
-```
-
-`js(...)` 会把这段代码序列化成 DSH loader 认识的 `!!js` YAML 标量，容器启动时由 DSH 求值（普通字符串 `"js..."` 不会被当成代码执行）。

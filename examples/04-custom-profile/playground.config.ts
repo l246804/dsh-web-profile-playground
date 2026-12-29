@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { defineConfig, js } from "dsh-web-profile-playground";
+import { defineConfig } from "dsh-web-profile-playground";
 
 // Optional host-side .env so you can put DEEPSEEK_API_KEY there without exporting it.
 const envFile = fileURLToPath(new URL("./.env", import.meta.url));
@@ -108,7 +108,7 @@ export default defineConfig({
     teamReviewer: {
       mounts: [{ source: "./team-skills", target: "/dsh/team-skills", readonly: true }],
       env: apiKeyEnv,
-      home: {
+      dshHome: {
         files: {
           "AGENTS.md": [
             "# Core Platform workspace rules",
@@ -117,6 +117,12 @@ export default defineConfig({
             "Default preset: team-reviewer. Review policy skill: review-policy.",
             "",
           ].join("\n"),
+        },
+      },
+      profileHome: {
+        files: {
+          "team-profile-notes.md":
+            "# Web profile notes\n\nThis file was written into profileHome ($DSH_HOME/profiles/web/) before worker start.\n",
         },
       },
       profile: {
@@ -129,18 +135,6 @@ export default defineConfig({
             id: "agent-preset-registry",
             name: "@deepseek-ai/dsh-agent-preset-registry",
             config: { default: "team-reviewer" },
-          },
-        ],
-      },
-    },
-    // A cross-platform variant showing js() expressions evaluated by DSH at mount time.
-    crossPlatform: {
-      profile: {
-        patch: [
-          {
-            id: "tool-bash",
-            name: "@deepseek-ai/dsh-tool-bash",
-            disabled: js`process.platform === "win32"`,
           },
         ],
       },

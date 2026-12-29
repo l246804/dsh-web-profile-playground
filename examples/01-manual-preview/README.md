@@ -7,9 +7,9 @@
 | target | 内容 |
 | --- | --- |
 | `clean` | 空 seed。只有 core 的隔离基线 |
-| `seeded` | `workspace.files`、`workspace.assets`、`home.files`、`profile.patch`、`env` |
+| `seeded` | `workspace.files`、`workspace.assets`、`dshHome.files`、`home.files`、`profile.patch`、`env` |
 
-`seeded` 的默认 workspace 预置 `README.md`、`notes/todo.md`，并由 `workspace.assets` 把 `fixtures/hello.txt` 复制为 `fixtures/hello.txt`。`home.files` 写一份 `AGENTS.md`。`profile.patch` 把界面语言设为中文，把 approval policy 设为 never。想换模型，按配置里的注释加 `agent-default-model` 行。
+`seeded` 的默认 workspace 预置 `README.md`、`notes/todo.md`，并由 `workspace.assets` 把 `fixtures/hello.txt` 复制为 `fixtures/hello.txt`。`dshHome.files` 写 `$DSH_HOME/AGENTS.md`（DSH 会读取它作为全局指令），`home.files` 往操作系统家目录（容器 `~`）写 `.profile`。`profile.patch` 把界面语言设为中文，把默认权限 preset 设为 `unattended`（sandbox 为 `workspace-write`，approval 为 `never`）。想换模型，按配置里的注释加 `agent-default-model` 行。
 
 ## 运行
 

@@ -75,7 +75,7 @@ if (args[0] === "run") {
     let script = args[cmdIdx + 1];
     let home = "";
     for (let i = 0; i < args.length; i++) {
-      if (args[i] === "-v" && args[i + 1].endsWith(":/dsh/home:rw")) home = args[i + 1].split(":")[0];
+      if (args[i] === "-v" && args[i + 1].endsWith(":/dsh/dsh-home:rw")) home = args[i + 1].split(":")[0];
     }
     if (!home) { console.error("missing home mount"); process.exit(3); }
     try {
@@ -189,6 +189,7 @@ describe("cli --json contract end to end", () => {
         key: string;
         url: string;
         home: string;
+        dshHome: string;
         workspace: string;
         documents: string;
         stateFile: string;
@@ -198,6 +199,7 @@ describe("cli --json contract end to end", () => {
       };
       expect(data.url).toBe(`http://127.0.0.1:${port}/?token=abc`);
       expect(existsSync(data.home)).toBe(true);
+      expect(existsSync(data.dshHome)).toBe(true);
       expect(existsSync(data.workspace)).toBe(true);
       expect(existsSync(data.documents)).toBe(true);
       expect(existsSync(data.stateFile)).toBe(true);

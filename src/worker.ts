@@ -12,7 +12,7 @@ import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 
-import { containerName } from "./container.ts";
+import { containerName, WORKER_PROFILE_NAME } from "./container.ts";
 
 /** The state file format version. Bump it when the shape changes. */
 export const WORKER_STATE_VERSION = 1;
@@ -53,7 +53,12 @@ export interface WorkerPaths {
   root: string;
   stateFile: string;
   logFile: string;
+  /** OS user home (`HOME`) directory. */
   home: string;
+  /** DSH data home (`DSH_HOME`) directory. */
+  dshHome: string;
+  /** Web profile directory (`$DSH_HOME/profiles/web`) inside dshHome. */
+  profileHome: string;
   documents: string;
   workspace: string;
   tmp: string;
@@ -79,12 +84,15 @@ export function workerKey(configFile: string, target: string, scenarioId: string
 export function workerPaths(stateDir: string, key: string): WorkerPaths {
   const root = join(stateDir, key);
   const documents = join(root, "documents");
+  const dshHome = join(root, "dsh-home");
   return {
     key,
     root,
     stateFile: join(root, "state.json"),
     logFile: join(root, "web.log"),
     home: join(root, "home"),
+    dshHome,
+    profileHome: join(dshHome, "profiles", WORKER_PROFILE_NAME),
     documents,
     workspace: join(documents, "deepseek-harness", "default-workspace"),
     tmp: join(root, "tmp"),
@@ -177,6 +185,7 @@ export function startWorker(paths: WorkerPaths, identity: WorkerIdentity): Worke
   }
   for (const directory of [
     paths.home,
+    paths.dshHome,
     paths.documents,
     paths.workspace,
     paths.tmp,

@@ -4,6 +4,7 @@ import { ConfigError } from "../src/errors.ts";
 import {
   CORE_PATCH,
   PatchRowSchema,
+  SeedAssetSchema,
   mergeSeeds,
   patchLayersFor,
   resolveSeedEnv,
@@ -24,7 +25,7 @@ describe("mergeSeeds", () => {
 
     expect(seed.profile.patch).toEqual([{ id: "agent-default-model" }]);
     const layers = patchLayersFor(seed.profile.patch);
-    expect(layers.home).toEqual([...CORE_PATCH]);
+    expect(layers.dshHome).toEqual([...CORE_PATCH]);
     expect(layers.profile).toEqual([{ id: "agent-default-model" }]);
   });
 
@@ -47,7 +48,7 @@ describe("mergeSeeds", () => {
       { id: "workspace-controller", config: { documentsDirectory: "/x" } },
     ]);
     const layers = patchLayersFor(seed.profile.patch);
-    expect(layers.home.map((row) => row.id)).toEqual(["hmr", "client-hmr"]);
+    expect(layers.dshHome.map((row) => row.id)).toEqual(["hmr", "client-hmr"]);
     expect(layers.profile).toHaveLength(1);
   });
 
@@ -58,17 +59,29 @@ describe("mergeSeeds", () => {
     expect(PatchRowSchema.safeParse(42).success).toBe(false);
   });
 
-  it("merges workspace and home files by path", () => {
+  it("merges workspace and dshHome files by path and keeps all four roots distinct", () => {
     const seed = mergeSeeds(
-      { workspace: { files: { "target.md": "t" } }, home: { files: { "a.env": "a" } } },
-      { workspace: { files: { "scenario.md": "s" } }, home: { files: { "b.env": "b" } } },
+      {
+        workspace: { files: { "target.md": "t", "ws.txt": "ws" } },
+        dshHome: { files: { ".env": "dsh" } },
+        home: { files: { ".bashrc": "home" } },
+        profileHome: { files: { "note.txt": "profile" } },
+      },
+      { workspace: { files: { "scenario.md": "s" } }, dshHome: { files: { "extra.env": "b" } } },
     );
 
-    expect(seed.workspace.files).toEqual({ "target.md": "t", "scenario.md": "s" });
-    expect(seed.home.files).toEqual({ "a.env": "a", "b.env": "b" });
+    expect(seed.workspace.files).toEqual({ "target.md": "t", "ws.txt": "ws", "scenario.md": "s" });
+    expect(seed.dshHome.files).toEqual({ ".env": "dsh", "extra.env": "b" });
+    expect(seed.home.files).toEqual({ ".bashrc": "home" });
+    expect(seed.profileHome.files).toEqual({ "note.txt": "profile" });
   });
 
-  it("rejects the same destination path declared by both target and scenario", () => {
+  it("rejects the asset root field so assets always follow the enclosing seed root", () => {
+    expect(SeedAssetSchema.safeParse({ source: "x.txt", root: "home" }).success).toBe(false);
+    expect(SeedAssetSchema.safeParse({ source: "x.txt", readonly: true }).success).toBe(true);
+  });
+
+  it("merges the same structure across all four seed roots", () => {
     expect(() =>
       mergeSeeds(
         { workspace: { files: { "notes.md": "target" } } },
