@@ -12,10 +12,11 @@ export default defineScenario({
       screenshot: "after",
     },
     {
-      text: "Confirm the approval policy reads never.",
+      text: "Confirm the permission preset default in Settings shows unattended.",
+      screenshot: "after",
     },
   ],
   rubric:
-    "Pass when the Settings page opens and its model route and approval policy match the profile.patch rows of the unattended target. Fail if the page shows another model, an empty model list or a different approval policy.",
+    "Pass when the Settings page opens and its model route matches provider deepseek-official, model deepseek-flash, reasoning effort low, and the default permission preset shows unattended. Fail if the page shows another model, an empty model list or a different default permission preset.",
   targets: ["unattended"],
 });

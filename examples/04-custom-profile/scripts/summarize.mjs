@@ -85,39 +85,53 @@ async function rpc(method, args) {
   return result.value;
 }
 
-function walk(value, visit) {
-  if (Array.isArray(value)) {
-    for (const item of value) walk(item, visit);
-  } else if (value !== null && typeof value === "object") {
-    visit(value);
-    for (const item of Object.values(value)) walk(item, visit);
-  }
-}
-
-function collectTextBlocks(events) {
+function collectAssistantText(events) {
   const texts = [];
   for (const evt of events) {
-    walk(evt, (node) => {
-      if (
-        typeof node.type === "string" &&
-        node.type.includes("text") &&
-        typeof node.text === "string"
-      ) {
-        texts.push(node.text);
+    if (evt?.type !== "assistant/message") continue;
+    const content = evt.data?.message?.content;
+    if (!Array.isArray(content)) continue;
+    for (const block of content) {
+      if (block && block.type === "text" && typeof block.text === "string") {
+        texts.push(block.text);
       }
-    });
+    }
   }
   return texts;
 }
 
-function collectToolNames(events) {
+function collectToolCalls(events) {
   const names = new Set();
+  const results = [];
   for (const evt of events) {
-    walk(evt, (node) => {
-      if (node.type === "tool-call" && typeof node.name === "string") names.add(node.name);
-    });
+    if (evt?.type === "tool/call" && typeof evt.data?.name === "string") {
+      names.add(evt.data.name);
+    }
+    if (evt?.type === "tool/result" && Array.isArray(evt.data?.message?.content)) {
+      for (const block of evt.data.message.content) {
+        if (block && block.type === "text" && typeof block.text === "string") {
+          results.push(block.text);
+        }
+      }
+    }
   }
-  return names;
+  return { names, results };
+}
+
+function summarizeTurns(events) {
+  let completed = false;
+  let failureCode = null;
+  let failureMessage = null;
+  for (const evt of events) {
+    if (evt?.type !== "turn/end") continue;
+    const reason = evt.data?.reason;
+    if (reason?.kind === "completed") completed = true;
+    if (reason?.kind === "error") {
+      failureCode = reason.error?.code ?? "UNKNOWN";
+      failureMessage = reason.error?.message ?? null;
+    }
+  }
+  return { completed, failureCode, failureMessage };
 }
 
 async function loadSessionEvents(sessionId) {
@@ -172,9 +186,10 @@ for (const item of selected) {
   } catch (error) {
     fail(messageOf(error));
   }
-  const eventsText = events.map((evt) => JSON.stringify(evt)).join("\n");
-  const reply = collectTextBlocks(events).join("\n");
-  const toolNames = collectToolNames(events);
+  const reply = collectAssistantText(events).join("\n");
+  const tools = collectToolCalls(events);
+  const turn = summarizeTurns(events);
+  const checklistOutput = tools.results.some((text) => text.includes("Core Platform checklist"));
   sessions.push({
     sessionId: item.sessionId,
     cwd: item.cwd ?? null,
@@ -182,16 +197,15 @@ for (const item of selected) {
     running: item.running ?? null,
     blank: item.blank === true,
     eventCount: events.length,
-    turnCompleted: eventsText.includes("turn/end") && eventsText.includes("completed"),
-    turnFailed:
-      eventsText.includes("MISSING_CREDENTIAL") ||
-      eventsText.includes("UNSUPPORTED_REASONING_EFFORT") ||
-      eventsText.includes("rate_limit"),
-    calledReviewChecklist:
-      (eventsText.includes("review_checklist") || toolNames.has("review_checklist")) &&
-      eventsText.includes("Core Platform checklist"),
-    mentionsTokenLeak: reply.includes("TOKEN") || reply.toLowerCase().includes("token"),
-    mentionsP0: reply.includes("P0"),
+    turnCompleted: turn.completed,
+    turnFailed: turn.failureCode !== null,
+    failureCode: turn.failureCode,
+    failureMessage: turn.failureMessage,
+    calledReviewChecklist: tools.names.has("review_checklist") && checklistOutput,
+    mentionsTokenLeak:
+      /token/i.test(reply) &&
+      /(leak|secret|credential|expos|敏感|泄露|泄漏|密钥|凭据)/i.test(reply),
+    mentionsP0: /\bP0\b/.test(reply),
     replyPreview: reply.slice(0, 500),
   });
 }
