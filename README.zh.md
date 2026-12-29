@@ -45,7 +45,7 @@
 
 ## 快速开始
 
-前置条件：Node 24.22.3 或更高，`PATH` 上有 `dsh`（`dsh --version`），还有 Docker、podman 或 nerdctl。
+前置条件：Node 版本满足本包 `package.json` 的 `engines.node`（与 DSH 官方要求一致，`dsh-playground doctor` 会自动检查），`PATH` 上有 `dsh`（`dsh --version`），还有 Docker、podman 或 nerdctl。
 
 从源码仓库开始：
 
@@ -125,7 +125,7 @@ API key：在宿主环境变量里设 `DEEPSEEK_API_KEY`，再把 target 的 `en
 | --- | --- | --- |
 | `runtime` | `{ containerCommand: string[]; stateDir?: string; networkMode?: "bridge" \| "host" }` | `containerCommand` 必填，例如 `["docker"]` 或 `["podman"]`。`stateDir` 默认 `.dsh-playground`，相对配置文件目录解析。`networkMode` 默认 `bridge`。 |
 | `targets` | `Record<string, Target>` | 必填。key 就是 `--target` 的值。 |
-| `scenarios` | `string[]` | 相对配置文件目录的 glob，默认 `[]`，例如 `["./scenarios/*.ts"]`。 |
+| `scenarios` | `string[]` | 相对配置文件目录的 glob，用 `tinyglobby`（Vite 同款的 glob 引擎）解析。支持 `**`、`{ts,tsx}` 花括号和 `!pattern` 排除，默认 `[]`，例如 `["./scenarios/**/*.ts", "!./scenarios/draft-*.ts"]`。 |
 
 `Target` 就是 Seed 块本身。`Scenario` 是 `{ id, steps, rubric, targets? }` 加上同一组可选 Seed 字段。所有 Seed 字段都可选：
 
@@ -181,7 +181,7 @@ API key：在宿主环境变量里设 `DEEPSEEK_API_KEY`，再把 target 的 `en
 
 包里附带一份 skill：`skills/dsh-web-profile-playground/SKILL.md`。`dsh-playground doctor --json` 和 `dsh-playground list --json` 把它的绝对路径放在 `data.skillPath` 里。`prepare --json` 同时返回 `skillPath` 和绝对的 `scenarioFile`。
 
-skill 里明确规定了 `rubric` 判定的**双观察约定**：验证 agent 必须同时核对**界面表现**（在 `steps[i].screenshot` 标记的位置按展开所有滚动区的完整截图规则截图）和**会话日志证据**（`<dshHome>/sessions/<编码后的工作目录>/<session-id>/session.v4.jsonl.zstd`，检查 `turn/end` 是否为 `completed`、预期工具是否真的调用成功）。只有截图或只有会话日志都不足以判通过。`rubric` 只给验证 agent 看，绝不发给被测会话。
+skill 里说明了如何按步骤操作页面、截完整截图，并通过 worker 自带的会话查询接口读取已记录的会话事件（与 DSH 底层把会话存在磁盘上的格式无关）。`rubric` 只给验证 agent 看，绝不发给被测会话。
 
 要让 AI agent 从你自己的项目里找到这份 skill，在它的 `AGENTS.md` 加一条简短指引：
 
@@ -194,7 +194,7 @@ Run `dsh-playground doctor --json` and read `data.skillPath`.
 
 ## 镜像、容器与网络
 
-worker 镜像是 `dsh-playground:<host-dsh-version>-<arch>`。里面有宿主版本的 DSH、pnpm（corepack 预缓存，只读容器里也能跑）、git 和 ca-certificates。所以可以在运行中的页面里安装或卸载插件。
+worker 镜像的 tag 由宿主的 `dsh --version` 和 CPU 架构决定。里面有宿主版本的 DSH、全局安装的 pnpm（在只读容器里也能直接运行，不需要 corepack 下载）、git 和 ca-certificates。所以可以在运行中的页面里安装或卸载插件。
 
 容器只看到这些路径根：`/dsh/dsh-home`（`DSH_HOME`）、`/dsh/home`（`HOME`，操作系统家目录）、`/dsh/documents`（默认 workspace 的父目录）、`/dsh/tmp`、`/dsh/runtime`，还有额外的 `mounts`。`/dsh/documents` 可写，默认 workspace 在 `/dsh/documents/deepseek-harness/default-workspace`。仓库、宿主 home 和别的 worker 都不挂。除了这些挂载和 `/tmp`，根文件系统是只读的。
 

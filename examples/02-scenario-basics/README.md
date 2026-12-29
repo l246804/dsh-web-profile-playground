@@ -4,7 +4,9 @@
 
 ## 文件
 
-- `playground.config.ts`：`targets` 有 `baseline: {}` 和 `unattended`。`unattended` 通过 `env` 传 `DEEPSEEK_API_KEY`，`profile.patch` 设 `agent-default-model` 为 `deepseek-official/deepseek-flash`、`reasoningEffort: "low"`，并把 approval policy 设为 `never`。
+- `playground.config.ts`：加载 `.env`、`runtime.containerCommand` 和 `defineConfig` 组装。
+- `targets.ts`：`baseline: {}` 和 `unattended` 两个 target；`unattended` 通过 `env` 传 `DEEPSEEK_API_KEY`，`profile.patch` 用 `patches.ts` 的 patch 行组装。
+- `patches.ts`：`modelPatch` 设 `agent-default-model` 为 `deepseek-official/deepseek-flash`、`reasoningEffort: "low"`；`unattendedApprovalPatch` 把 approval policy 设为 `never`。注释里还有 `llm-pi-ai` 网关示例。
 - `scenarios/workspace-note.ts`：预置 workspace 文件和 asset，检查默认 workspace 与新建会话。
 - `scenarios/settings-page.ts`：检查 Settings 页面的模型路由与 `profile.patch` 一致。
 - `fixtures/sample.txt`：被 `workspace.assets` 复制的真实小文件。
@@ -39,4 +41,4 @@ dsh-playground stop --target unattended --scenario workspace-note
 
 ## 自定义网关的 baseURL
 
-默认 `runtime.networkMode` 是 `"bridge"`。容器里的 `127.0.0.1` 和 `localhost` 指容器自己。宿主机本地端口上的网关（比如 `http://127.0.0.1:8317/v1`）要在 `profile.patch` 的 `llm-pi-ai` 行里把 `baseURL` 写成 `http://host.docker.internal:8317/v1`。bridge 模式下 CLI 自动加 `--add-host host.docker.internal:host-gateway`。只有 `networkMode: "host"` 时才能直接写 `127.0.0.1`。CLI 不会改写你的 patch 字符串。`playground.config.ts` 里有一段注释掉的 `llm-pi-ai` 行可以照抄。
+默认 `runtime.networkMode` 是 `"bridge"`。容器里的 `127.0.0.1` 和 `localhost` 指容器自己。宿主机本地端口上的网关（比如 `http://127.0.0.1:8317/v1`）要在 `profile.patch` 的 `llm-pi-ai` 行里把 `baseURL` 写成 `http://host.docker.internal:8317/v1`。bridge 模式下 CLI 自动加 `--add-host host.docker.internal:host-gateway`。只有 `networkMode: "host"` 时才能直接写 `127.0.0.1`。CLI 不会改写你的 patch 字符串。`patches.ts` 里有一段注释掉的 `llm-pi-ai` 行可以照抄。

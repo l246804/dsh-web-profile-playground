@@ -45,7 +45,7 @@ Hand-built HTML selectors and mock pages stop matching the real product. Layouts
 
 ## Quick start
 
-Prerequisites: Node 24.22.3 or later, `dsh` on `PATH` (`dsh --version`), and Docker, podman or nerdctl.
+Prerequisites: Node satisfying `engines.node` in this package's `package.json` (the same range DSH requires; `dsh-playground doctor` checks it), `dsh` on `PATH` (`dsh --version`), and Docker, podman or nerdctl.
 
 From a source checkout:
 
@@ -125,7 +125,7 @@ API key: put `DEEPSEEK_API_KEY` in the host environment and set the target `env`
 | --- | --- | --- |
 | `runtime` | `{ containerCommand: string[]; stateDir?: string; networkMode?: "bridge" \| "host" }` | `containerCommand` is required, for example `["docker"]` or `["podman"]`. `stateDir` defaults to `.dsh-playground`, resolved against the config directory. `networkMode` defaults to `bridge`. |
 | `targets` | `Record<string, Target>` | Required. The key is the `--target` value. |
-| `scenarios` | `string[]` | Glob patterns relative to the config directory. Default `[]`. Example: `["./scenarios/*.ts"]`. |
+| `scenarios` | `string[]` | Glob patterns relative to the config directory, resolved with `tinyglobby` (the glob engine Vite uses). Supports `**`, `{ts,tsx}` braces and `!pattern` exclusions. Default `[]`. Example: `["./scenarios/**/*.ts", "!./scenarios/draft-*.ts"]`. |
 
 A `Target` is the Seed block itself. A `Scenario` is `{ id, steps, rubric, targets? }` plus the same optional Seed fields. All Seed fields are optional:
 
@@ -181,7 +181,7 @@ When working inside this source checkout after `vp run build`, example files can
 
 The package ships one skill at `skills/dsh-web-profile-playground/SKILL.md`. `dsh-playground doctor --json` and `dsh-playground list --json` return its absolute path as `data.skillPath`. `prepare --json` returns both `skillPath` and the absolute `scenarioFile`.
 
-The skill defines a dual-evidence rule for `rubric` judgement: a verifying agent must check **both** the UI (complete screenshots with every scrollable region expanded, at the boundaries marked by `steps[i].screenshot`) **and** the session transcript files (`<dshHome>/sessions/<encoded-cwd>/<session-id>/session.v4.jsonl.zstd`, checking `turn/end` completed status, actual tool calls and outputs). A screenshot without matching session evidence, or session events with a broken page, is not enough. `rubric` is only for the verifying agent and must never be sent to the session under test.
+The skill describes how to run the steps, take complete screenshots and read recorded session events through the worker's own query interface (independent of how DSH stores sessions on disk). `rubric` is only for the verifying agent and must never be sent to the session under test.
 
 To let an AI agent find the skill from your own project, add a short pointer to its `AGENTS.md`:
 
@@ -194,7 +194,7 @@ Run `dsh-playground doctor --json` and read `data.skillPath`.
 
 ## Image, containers and network
 
-The worker image is `dsh-playground:<host-dsh-version>-<arch>`. It contains DSH at the host version, pnpm (a corepack cache preinstalled, so it runs in a read-only container), git and ca-certificates. You can therefore install or remove a plugin from the running page.
+The worker image is tagged with the host `dsh --version` and architecture. It contains DSH at the host version, pnpm installed globally (so it runs without corepack downloads in a read-only container), git and ca-certificates. You can therefore install or remove a plugin from the running page.
 
 The container sees only these path roots: `/dsh/dsh-home` (`DSH_HOME`), `/dsh/home` (`HOME`, the OS home), `/dsh/documents` (parent of the default workspace), `/dsh/tmp`, `/dsh/runtime`, plus any extra `mounts`. `/dsh/documents` is writable and the default workspace is `/dsh/documents/deepseek-harness/default-workspace`. The repository, your host home and other workers are not mounted. The root filesystem is read-only except for those mounts and `/tmp`.
 

@@ -11,10 +11,11 @@
 
 ## 通用前置条件
 
-- Node >= 24.22.3。
+- Node 版本要求以本包 `package.json` 的 `engines.node`（与 DSH 官方要求一致）为准，可在仓库根查看，或直接跑 `dsh-playground doctor` 自动检查。
 - 宿主机有 `dsh` 命令，`dsh --version` 能读出版本。
 - 宿主机有 Docker 兼容 CLI：`docker`，也可以是 podman 或 nerdctl。每个示例的配置都读 `PLAYGROUND_CONTAINER_COMMAND` 环境变量，默认是 `docker`。
 - 第一次先构建 worker 镜像：`dsh-playground image build`。
+- 镜像 tag 由宿主 `dsh --version` 自动决定，镜像内内置了 pnpm（用于插件管理）。
 
 在这个源码仓库里还没装 `dsh-playground` 时，先在仓库根执行：
 

@@ -121,8 +121,7 @@ core 只提供让任何一个 Web profile 场景能重复跑起来的机械；�
 `hmr`、`client-hmr` 关掉，`workspace-controller.documentsDirectory` 设为 `/dsh/documents`。
 用户 patch 里写同名 id 时用户配置优先，并把该基线行从 home 层去掉。
 
-worker 镜像 `dsh-playground:<host-dsh-version>-<arch>` 内含 DSH、pnpm（corepack 预装缓存，
-只读容器里也能跑）、git 和 ca-certificates。所以运行中的页面可以安装或卸载插件。
+worker 镜像 tag 取宿主的 `dsh --version` 和架构。镜像内含对应版本的 DSH、通过 npm 全局安装的 pnpm（只读容器里直接可跑）、git 和 ca-certificates。所以运行中的页面可以安装或卸载插件。
 
 网络：默认 `runtime.networkMode: "bridge"` 时，容器里的 `127.0.0.1` 指容器自己。宿主机
 端口的模型网关要写 `http://host.docker.internal:<port>/...`；bridge 模式 CLI 已加

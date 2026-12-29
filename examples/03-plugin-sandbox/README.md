@@ -29,14 +29,14 @@ dsh-playground prepare --target baseline
 
 ## 运行中安装插件
 
-镜像里预装了 pnpm 和 git（pnpm 用 corepack 预缓存，只读根文件系统里也能跑）。所以不需要重启 worker，直接在页面的插件管理页或设置里装本地包：
+镜像 tag 由宿主 `dsh --version` 自动决定，镜像内内置了 pnpm（用于插件管理）和 git（pnpm 用 corepack 预缓存，只读根文件系统里也能跑）。所以不需要重启 worker，直接在页面的插件管理页或设置里装本地包：
 
-1. `dsh-playground prepare --target baseline` 起一个空演练场，拿到 `url`、`home`。
-2. 把 `vendor/dsh-playground-hello-0.1.0.tgz` 复制到该 worker 的 `dshHome` 目录。宿主路径就是 `prepare` 输出的 `data.dshHome`（容器里是 `/dsh/dsh-home`）。
-3. 在 Web UI 的插件管理页选择从本地包安装，填容器内路径 `/dsh/home/dsh-playground-hello-0.1.0.tgz`。
+1. `dsh-playground prepare --target baseline --json` 起一个空演练场，拿到 `data.url`、`data.home`、`data.dshHome`。
+2. 把 `vendor/dsh-playground-hello-0.1.0.tgz` 复制到该 worker 的 `dshHome` 目录。宿主路径就是 `prepare --json` 返回的 `data.dshHome`，对应容器里的 `$DSH_HOME`。
+3. 在 Web UI 的插件管理页选择从本地包安装，填容器内路径 `$DSH_HOME/dsh-playground-hello-0.1.0.tgz`。
 4. 卸载也在同一个页面做。
 
-放 `$DSH_HOME`（也就是 worker 的 `home` 目录）的包在容器重启后还在；预先用 `mounts` 只读挂一个目录（例如 `{ source: "./vendor", target: "/dsh/plugins" }`，然后填 `/dsh/plugins/dsh-playground-hello-0.1.0.tgz`）也稳。不要放 `/tmp`：它是容器的 tmpfs，容器停了就没了。`prepare --reset` 会把旧的 worker 目录挪到 `.dsh-playground/archive/`，新 worker 的 `home` 是空的，要再复制一次。
+放 `$DSH_HOME`（也就是 worker 的 `dshHome` 目录，宿主路径见 `data.dshHome`）的包在容器重启后还在；预先用 `mounts` 只读挂一个目录（例如 `{ source: "./vendor", target: "/dsh/plugins" }`，然后填 `/dsh/plugins/dsh-playground-hello-0.1.0.tgz`）也稳。不要放 `/tmp`：它是容器的 tmpfs，容器停了就没了。`prepare --reset` 会把旧的 worker 目录挪到 `.dsh-playground/archive/`，新 worker 的 `dshHome` 是空的，要再复制一次。
 
 ## 两个 target 的对比
 

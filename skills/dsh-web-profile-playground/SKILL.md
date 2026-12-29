@@ -1,158 +1,140 @@
 ---
 name: dsh-web-profile-playground
-description: Prepare an isolated DSH web profile worker, run scenarios with dual visual and session-log evidence, and collect complete screenshots.
+description: Run and judge DeepSeek Harness web profile scenarios against a real isolated worker. Use when checking plugin UI behavior in DSH Web, running a playground scenario by id, or driving a seeded DSH web worker and evaluating its session evidence.
 ---
 
 # dsh-web-profile-playground
 
-Use this skill when a task asks you to check a DSH Web profile scenario against the real
-DSH Web UI.
+The playground prepares an isolated DSH `web` profile worker and gives you its URL,
+paths and scenario definition. You drive the browser, read the session's recorded
+events and judge against `rubric`.
 
-## Commands
+Read the config and scenario fields only when you need to write or edit them:
+see `README.md` (`Configuration reference`) in this package. You can find the package
+directory from `data.skillPath` in any CLI output.
 
-1. `dsh-playground doctor --json` checks the environment. If it reports a missing image,
-   run `dsh-playground image build`.
-2. `dsh-playground prepare --scenario <id> --target <name> --json` starts a worker and
-   returns `key`, `url`, `workspace`, `documents`, `dshHome`, `home`, `profileHome`,
-   `stateFile`, `scenarioFile`, `skillPath`, `warnings`, and `archiveDir` when this run
-   archived an old worker. `warnings` lists non-fatal DSH startup warnings such as a
-   plugin that failed to activate (`Error: cannot get property "tools" without inject`).
-   Read `warnings` before driving the page: a broken plugin still lets the page open.
-3. `dsh-playground prepare --target <name> --json` is a manual preview. It has no
-   scenario and no screenshot or rubric requirement.
-4. `dsh-playground stop --target <name> --scenario <id>` stops a scenario worker; add
-   `--scenario` whenever `prepare` used `--scenario`. `stop --target <name>` stops a
-   manual preview. `stop --all` stops every worker. Stopping is idempotent and keeps
-   its files.
-5. `dsh-playground list --json` returns the known scenarios (`id`, `file`, `targets`),
-   the workers (`state` fields plus `paths`) and `skillPath`.
-6. `prepare --port <n>` picks the host port (1-65535); omit it to pick a free port.
-7. `prepare --reset` rebuilds an existing worker: the old directory is moved to
-   `<stateDir>/archive/<key>-<timestamp>-<pid>/` (reported as `archiveDir`) rather than
-   deleted, then a clean worker directory is created.
+## Steps
 
-Every command accepts `--json`. stdout is exactly one JSON object: success
-`{ "ok": true, "command": "<name>", "data": ... }`; failure
-`{ "ok": false, "command": "<name>", "error": { "code": "<CODE>", "message": "..." } }`.
-A failed `doctor` also carries `data: { checks, skillPath }`, and its code is
-`ENVIRONMENT`. Exit codes: 0 success, 1 config or usage error (`CONFIG`, `USAGE`),
-2 environment or container failure (`ENVIRONMENT`, `START_FAILED`). `skillPath` is the
-absolute path of this file.
+1. **Check the environment.** Run `dsh-playground doctor --json`. If only the image
+   check fails, run `dsh-playground image build --json`, then run `doctor` again.
+   Done when `doctor` exits 0 (`ok: true`).
+2. **Start a worker.** Run `dsh-playground prepare --target <name> --scenario <id> --json`
+   (or omit `--scenario` for a manual preview). Parse the single JSON line on stdout.
+   Done when the command exits 0 and returns `url`. Inspect `data.warnings`: when a
+   warning reports that a plugin failed to activate or a preset config is invalid,
+   resolve that config problem with `prepare --reset` before judging behavior.
+3. **Run the scenario steps.** Read `data.scenarioFile`. Open `data.url` in a browser
+   tool (each worker gets its own browser session). Follow `steps` in order. Send only
+   `steps[i].text` to the session under test. When `steps[i].screenshot` is set, take a
+   complete screenshot at that boundary (see [Complete screenshots](#complete-screenshots)).
+   Done when every step's action has been performed in the page and every requested
+   screenshot is saved to disk. If the scenario spawns asynchronous work, wait until
+   it finishes before moving to judgement.
+4. **Collect evidence and judge against `rubric`.** Keep `rubric` in your own context:
+   it guides your judgement and is never sent to the session under test. Inspect the
+   page state, your saved screenshots and the session's recorded events (see
+   [Reading session evidence](#reading-session-evidence)), then check each item of
+   `rubric` against them. Done when every item of `rubric` has a verdict backed by
+   evidence you can point to; when evidence is missing or contradictory, record it as
+   unverified with the missing fact stated.
+5. **Stop the worker.** Run `dsh-playground stop --target <name> --scenario <id>`
+   (or `stop --all`). Done when `stop` exits 0. Stopping keeps all files on disk for
+   later inspection; `prepare --reset` on a later run archives the previous directory
+   instead of deleting it.
 
-## Seeding a worker
+## Reference
 
-A target in the config and a scenario export share the same seed fields. The target
-seed is applied first and the scenario seed adds to it. Declaring the same destination
-path, env key or mount target in both is an error. Four roots accept `{ files, assets }`
-with the exact same shape: `files` maps a relative path to literal text content, and
-`assets` maps a relative path to a source path or `{ source, readonly? }` (copied from
-a path relative to the config file, either a file or a directory). Never declare the
-same path in both `files` and `assets`.
+### CLI conventions
 
-| Seed root | Container directory | Host path returned by `prepare` | Use it for |
-| --- | --- | --- | --- |
-| `workspace` | `/dsh/documents/deepseek-harness/default-workspace` | `data.workspace` | Default workspace files the agent and user see |
-| `dshHome` | `/dsh/dsh-home` (`$DSH_HOME`) | `data.dshHome` | DSH data root: `.env` (API keys), `AGENTS.md` (`$DSH_HOME/AGENTS.md` global instructions), plugin settings files such as `<plugin>/settings.json` |
-| `home` | `/dsh/home` (`HOME`, `~`, `os.homedir()`) | `data.home` | OS user home files: `.bashrc`, `.profile`, and `~/.agents/skills` / `~/.agents/AGENTS.md` when `DSH_AGENTS_HOME` is not set |
-| `profileHome` | `/dsh/dsh-home/profiles/web` | `data.profileHome` | Extra files inside the web profile folder (not `cordis.patch.yml` or `package.json`) |
+Every command accepts `--json` and writes one JSON line to stdout:
 
-Reserved files: do not write `cordis.patch.yml` through `dshHome` or `profileHome` file
-seeds (use `profile.patch`), and do not write `package.json` in `profileHome` (use
-`profile.packages`).
+- Success: `{ "ok": true, "command": "<name>", "data": ... }`, exit code 0.
+- Failure: `{ "ok": false, "command": "<name>", "error": { "code", "message" } }`.
+  Exit code 1 means a usage or config problem (`USAGE`, `CONFIG`); exit code 2 means an
+  environment or startup problem (`ENVIRONMENT`, `START_FAILED`).
 
-Other seed fields:
+`prepare --json` `data` fields you use while verifying:
 
-- `profile.packages`: tarball paths relative to the config directory. Core stages a
-  copy in `<dshHome>/.playground-packages/` and installs it with
-  `dsh plugin --profile web add` inside a one-shot container of the worker image, so
-  the pnpm store and tarball paths recorded in the profile stay valid inside the worker.
-- `profile.patch`: loader patch rows written to the profile layer
-  `<profileHome>/cordis.patch.yml` (the file the Settings page reads). Either an `id`
-  row (`{ id, name?, disabled?, config? }`, `config` replaces the row config wholesale)
-  or `{ insert: [...] }`. Plain strings stay literal strings; `!!js` tag expressions
-  are not available from JS config objects. Core writes the isolation baseline
-  (`hmr` and `client-hmr` disabled, `workspace-controller.documentsDirectory`
-  `/dsh/documents`) to `$DSH_HOME/cordis.patch.yml` and yields any id you set in
-  `profile.patch`.
-- `env`: environment variables passed to the worker container. `"${VAR}"` is resolved
-  from the host environment at prepare time and a missing host variable is an error
-  naming it. Core variables (`DSH_HOME`, `HOME`, `XDG_RUNTIME_DIR`, `TMPDIR`,
-  `DSH_PORT`, `DSH_HOST`) cannot be overridden.
-- `mounts`: extra mounts `{ source, target, readonly? }` (read-only by default).
-  `source` is relative to the config directory, `target` must be a new top-level
-  directory under `/dsh` (for example `/dsh/team-skills`), not overlapping built-in
-  mount points (`/dsh/documents`, `/dsh/dsh-home`, `/dsh/home`, `/dsh/tmp`, `/dsh/runtime`).
+| Field | What it is |
+| --- | --- |
+| `url` | Worker URL with its auth token, reachable on the host |
+| `scenarioFile` | Absolute path of the scenario file defining `steps`, `rubric` and seed fields |
+| `skillPath` | Absolute path of this skill file |
+| `dshHome`, `home`, `profileHome`, `workspace`, `documents` | Host-side paths to the worker's seeded directories |
+| `stateFile` | Path to `state.json` |
+| `warnings` | Non-fatal startup warnings from DSH |
+| `archiveDir` | Present only when `--reset` archived a previous worker here |
 
-Credentials: `dshHome.files: { ".env": "DEEPSEEK_API_KEY=..." }` writes `$DSH_HOME/.env`
-and `env: { DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY}" }` sets the container environment;
-both work as the DSH credential fallback. Never put bootstrap-only variables such as
-`DSH_HOME`, `DSH_PORT`, `HOME`, `XDG_RUNTIME_DIR` or `TMPDIR` in `$DSH_HOME/.env`: DSH
-refuses to start.
+Other commands: `list --json` lists known scenarios and workers. `prepare` also accepts
+`--port <1-65535>` and `--config <path>`. `prepare --reset` archives the existing worker
+directory into `<stateDir>/archive/` before rebuilding.
 
-Networking: in the default `bridge` network mode the container's `127.0.0.1` and
-`localhost` mean the container itself. If a model gateway or local service listens on a
-host port (for example `http://127.0.0.1:8317/v1`), write the provider `baseURL` in the
-`profile.patch` row (for example an `llm-pi-ai` provider) as
-`http://host.docker.internal:<port>/...`; the playground adds
-`--add-host host.docker.internal:host-gateway` in bridge mode. With
-`networkMode: "host"`, `127.0.0.1` works directly.
+### Complete screenshots
 
-The worker image includes `pnpm` (via an offline corepack cache) and `git`, so a
-plugin can be installed from the page at runtime. Files created at runtime inside the
-container only survive `--reset` as part of the archived directory; tmpfs `/tmp` is
-wiped on every start.
+DSH scrolls conversations inside inner panels, so a plain viewport capture cuts off
+earlier turns. At each screenshot boundary:
 
-## Driving a scenario and judging with dual evidence
+1. In the page, find elements where `scrollHeight` exceeds `clientHeight`. Temporarily
+   set `height: auto`, `max-height: none` and `overflow: visible` on them and remember
+   their previous inline values.
+2. Wait one paint, then take a full-page screenshot.
+3. Restore the original inline styles on every element you changed, and confirm the
+   image is non-empty and shows the target conversation content.
 
-Read `scenarioFile` to get its `steps`, `steps[i].screenshot` and `rubric`.
+If selectors or layout do not match what you see, inspect the page snapshot first and
+adapt to the actual layout.
 
-**Isolation of the rubric.** `rubric` is only for you, the verifying agent. Never paste
-`rubric`, your evaluation checklist, or expected verdict wording into the session under
-test. Send only the task text from `steps[i].text` to that session.
+### Reading session evidence
 
-**Judge every scenario with both observation channels.** A scenario verdict is only
-valid when you check both the UI (screenshots) and the session log evidence, and they
-agree. UI screenshots alone can look right while the agent failed to call a tool or
-exited with a hidden turn error; session logs alone can show tool calls while the UI
-renders an error, wrong layout or a broken plugin card.
+Read recorded session events through the running worker's own query interface
+(`POST /api/session/list` and `POST /api/session/events`). It goes through DSH's
+`sessionQuery` service, so it works regardless of how DSH persists sessions on disk
+(JSONL, SQLite, or another backend), and it reads the sessions inside this worker
+rather than your own host session store.
 
-1. **Visual observation (screenshots and live page).** Follow `steps` in the browser at
-   `url`. When a step has `screenshot` (`before`, `after` or `both`), take a complete
-   screenshot at that boundary. A complete screenshot includes every scrollable area:
-   find elements whose `scrollHeight` exceeds `clientHeight`, set `height: auto`,
-   `max-height: none` and `overflow: visible`, wait for paint, take the page screenshot,
-   then restore the original styles. A normal viewport screenshot is not enough. Even
-   when a step omits `screenshot`, inspect the final page state before judging.
-2. **Session log observation.** Session transcripts live on the host under
-   `<dshHome>/sessions/<encoded-cwd>/<session-id>/session.v4.jsonl.zstd` (zstd-compressed
-   JSONL; `node:zlib.zstdDecompressSync` reads them, and `data.dshHome` gives you
-   `dshHome`). Identify the session you created (check timestamps or `cwd`), then verify
-   from its events that:
-   - the run finished with `turn/end` reason `kind: "completed"` (not `error`, and no
-     `MISSING_CREDENTIAL` / `UNSUPPORTED_REASONING_EFFORT` failure);
-   - the expected tools were actually called (`assistant/message` tool-call blocks and
-     matching `tool/result` entries), and their outputs are real rather than tool
-     errors;
-   - the assistant's final reply and recorded model (`provider` / `model`) match the
-     scenario's target configuration.
+Use this script as a starting point (Node 22+):
 
-   `storages/session_projcache/sessions/<id>.json` and worker `web.log` can help you find
-   sessions, but the `.jsonl.zstd` transcript is the primary evidence.
+```js
+// Usage: node read-worker-sessions.mjs '<worker url from prepare data.url>'
+const url = process.argv[2];
+const base = new URL(url).origin;
+const first = await fetch(url, { redirect: "manual" });
+const cookie = (first.headers.getSetCookie?.() ?? []).map((c) => c.split(";")[0]).join("; ");
 
-3. **Cross-check against `rubric`.** State your verdict against `rubric` and cite the
-   evidence for both sides: which screenshots show the UI result and which session
-   events confirm behavior. If one channel is missing (for example screenshots were
-   required but you could not capture them, or session files cannot be found), report
-   the scenario as incomplete rather than passing it on the other channel alone.
+async function rpc(method, args) {
+  const res = await fetch(`${base}/api/${method}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ type: "client-request", rpcId: crypto.randomUUID(), method, payload: { args } }),
+  });
+  const body = await res.json();
+  if (!body.result?.ok) throw new Error(`${method} failed: ${JSON.stringify(body.result?.error)}`);
+  return body.result.value;
+}
 
-## Model notes
+const { items } = await rpc("session/list", { _request: {} });
+for (const item of items) {
+  if (item.blank) continue; // skip sessions no message was sent to
+  const page = await rpc("session/events", {
+    request: { address: { kind: "session", sessionId: item.sessionId }, maxMessages: 500 },
+  });
+  console.log(item.sessionId, "running:", item.running, "cursor:", page.cursor);
+  for (const record of page.records) {
+    const evt = record.event ?? record;
+    console.log(evt.type, JSON.stringify(evt.data ?? evt));
+  }
+}
+```
 
-When setting a `reasoningEffort` on `agent-default-model`, check the model's entry
-in `llm-deepseek` / `llm-pi-ai`: a custom `pi-ai` model without `reasoning: true`
-rejects `reasoningEffort` with `UNSUPPORTED_REASONING_EFFORT` when a session runs.
+What to look for in the events:
 
-## Boundaries
+- Whether the run finished cleanly or ended in an error (for example missing
+  credentials, model rate limits or an unsupported model setting). A page that looks
+  normal can still have a failed model turn.
+- Which tools the model actually called, with what arguments, and what those calls
+  returned. Model self-reports ("I ran the check") are not proof that a tool ran.
+- Which model and preset produced the final answer, and what that answer said.
 
-The playground itself does not judge, report or analyze; judgement belongs to you (or
-a report script owned by the plugin project, reading `prepare --json` and session files).
-The playground never operates a browser; use your own browser tool.
+If you need older events beyond one page, pass `beforeSeq: page.cursor` (or the cursor
+given by the previous page) to fetch the preceding window. After `dsh-playground stop`
+the session evidence files remain on disk; read them before stopping whenever possible.

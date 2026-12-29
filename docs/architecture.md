@@ -11,15 +11,15 @@ The repository is a single Vite+ package. `src/` holds the implementation, `test
 | Module | Files | Responsibility | Depends on |
 | --- | --- | --- | --- |
 | cli | src/cli.ts | citty commands: doctor, image build, list, prepare, stop; the JSON envelope and exit codes. | config, scenario, container, image, errors, package-meta, prepare, skill, worker |
-| config | src/config.ts | c12 load and zod strict schema for PlaygroundConfig, `defineConfig()`: runtime, targets, scenarios. | errors, seed |
-| scenario | src/scenario.ts | Scenario schema (steps, rubric, targets plus the shared seed fields), `defineScenario()`, glob loading, target checks, load one scenario by id. | config, errors, seed |
+| config | src/config.ts | c12 load and zod strict schema for PlaygroundConfig, `defineConfig()`: runtime, targets, scenarios. | container, errors, seed |
+| scenario | src/scenario.ts | Scenario schema (steps, rubric, targets plus the shared seed fields), `defineScenario()`, `tinyglobby` glob loading (supports `!` exclusions), target checks, load one scenario by id. | tinyglobby, config, errors, seed |
 | seed | src/seed.ts | Seed schema (profile, workspace, dshHome, home, profileHome, env, mounts), `mergeSeeds`, `patchLayersFor`, env `${VAR}` resolution, the `CORE_PATCH` baseline. | container, errors |
 | container | src/container.ts | containerSpec to dockerRunArgs, extra mounts and env, runCommand. | none |
 | image | src/image.ts | dsh version, image tag, image checks and build. | container |
 | worker | src/worker.ts | Worker state, key, paths, lock and transitions. | container |
 | prepare | src/prepare.ts | mergeSeeds, seedWorkspace, seedProfile (one-shot setup container), start and stop a worker, reset archive. | config, scenario, seed, errors, container, image, worker |
 | skill | src/skill.ts | Absolute path of the bundled SKILL.md returned as `skillPath`. | none |
-| package-meta | src/package-meta.ts | Reads `package.json` beside `src/` or `dist/` for `PACKAGE_NAME`, `PACKAGE_VERSION`, `CLI_BIN_NAME` and `MIN_NODE_VERSION`. | none |
+| package-meta | src/package-meta.ts | Reads `package.json` beside `src/` or `dist/` for `PACKAGE_NAME`, `PACKAGE_VERSION`, `CLI_BIN_NAME` and `NODE_ENGINE_RANGE` (`satisfiesNodeEngine`). | none |
 | errors | src/errors.ts | PlaygroundError and its exit-code subclasses: USAGE, CONFIG (1), ENVIRONMENT, START_FAILED (2). | none |
 
 The dependency graph shows the call direction:
@@ -97,7 +97,7 @@ With the default `networkMode: "bridge"`, the container's `127.0.0.1` is the con
 
 ## Image and lifecycle
 
-`dsh-playground image build` builds `dsh-playground:<host-dsh-version>-<arch>` from `docker/Dockerfile`. The image contains DSH at the host version, pnpm with a corepack cache, git and ca-certificates. `doctor` checks Node, `containerCommand`, `dsh --version`, the image tag and its DSH version, and whether pnpm runs in the image.
+`dsh-playground image build` builds the worker image tagged with the host `dsh --version` and architecture from `docker/Dockerfile`. The image contains DSH at the host version, pnpm installed globally via npm (defaulting to the `PNPM_VERSION` build arg in the Dockerfile), git and ca-certificates. `doctor` checks that Node satisfies `engines.node` from `package.json`, plus `containerCommand`, `dsh --version`, the image tag and its DSH version, and whether pnpm runs in the image.
 
 The worker state machine is `preparing -> running -> stopped`, `preparing -> failed -> stopped`, and `prepare --reset` from `running`, `failed` or `stopped` back to `preparing`. `stop` is idempotent. `prepare` waits until the URL from the container log is reachable over HTTP, up to 120 seconds, before it returns.
 

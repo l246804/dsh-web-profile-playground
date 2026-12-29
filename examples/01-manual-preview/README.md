@@ -2,6 +2,12 @@
 
 不用写 scenario 的手动预览。`dsh-playground prepare --target <name>` 起一个隔离的 DSH web profile，把 URL 交给人自己打开。
 
+## 文件
+
+- `playground.config.ts`：入口，只做 `defineConfig` 组装。
+- `targets.ts`：`clean` 和 `seeded` 两个 target 的定义。
+- `env.ts`：`.env` 加载、`apiKeyEnv` 和 `containerCommand`。
+
 ## 两个 target
 
 | target | 内容 |
@@ -9,7 +15,7 @@
 | `clean` | 空 seed。只有 core 的隔离基线 |
 | `seeded` | `workspace.files`、`workspace.assets`、`dshHome.files`、`home.files`、`profile.patch`、`env` |
 
-`seeded` 的默认 workspace 预置 `README.md`、`notes/todo.md`，并由 `workspace.assets` 把 `fixtures/hello.txt` 复制为 `fixtures/hello.txt`。`dshHome.files` 写 `$DSH_HOME/AGENTS.md`（DSH 会读取它作为全局指令），`home.files` 往操作系统家目录（容器 `~`）写 `.profile`。`profile.patch` 把界面语言设为中文，把默认权限 preset 设为 `unattended`（sandbox 为 `workspace-write`，approval 为 `never`）。想换模型，按配置里的注释加 `agent-default-model` 行。
+`seeded` 的默认 workspace 预置 `README.md`、`notes/todo.md`，并由 `workspace.assets` 把 `fixtures/hello.txt` 复制为 `fixtures/hello.txt`。`dshHome.files` 写 `$DSH_HOME/AGENTS.md`（DSH 会读取它作为全局指令），`home.files` 往操作系统家目录（容器 `~`）写 `.profile`。`profile.patch` 把界面语言设为中文，把默认权限 preset 设为 `unattended`（sandbox 为 `workspace-write`，approval 为 `never`）。想换模型，按 `targets.ts` 里的注释加 `agent-default-model` 行。
 
 ## 运行
 
@@ -28,7 +34,7 @@ dsh-playground prepare --target seeded
 
 ## 传 DEEPSEEK_API_KEY
 
-推荐：在宿主设置环境变量 `DEEPSEEK_API_KEY`，或者把 `.env.example` 复制成 `.env` 并填入 key。`playground.config.ts` 在加载时读 `.env`。`seeded` 的 `env` 写的是 `"${DEEPSEEK_API_KEY}"`，CLI 在启动前从宿主环境解析这个引用，读不到会报错。
+推荐：在宿主设置环境变量 `DEEPSEEK_API_KEY`，或者把 `.env.example` 复制成 `.env` 并填入 key。`env.ts` 在加载时读 `.env`。`seeded` 的 `env` 写的是 `"${DEEPSEEK_API_KEY}"`，CLI 在启动前从宿主环境解析这个引用，读不到会报错。
 
 没有 key 时配置会省掉 `env`，页面仍能打开，但会话缺少凭据。`.env` 里不要写 `DSH_HOME` 这类 bootstrap 变量。
 
