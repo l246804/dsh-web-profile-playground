@@ -1,4 +1,6 @@
-export default {
+import { defineScenario } from "dsh-web-profile-playground";
+
+export default defineScenario({
   id: "settings-page",
   steps: [
     {
@@ -16,4 +18,4 @@ export default {
   rubric:
     "Pass when the Settings page opens and its model route and approval policy match the profile.patch rows of the unattended target. Fail if the page shows another model, an empty model list or a different approval policy.",
   targets: ["unattended"],
-};
+});

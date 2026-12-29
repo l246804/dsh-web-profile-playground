@@ -1,0 +1,5 @@
+- insert:
+    - id: team-review-toolkit
+      name: team-review-toolkit
+      config:
+        teamName: "Core Platform"

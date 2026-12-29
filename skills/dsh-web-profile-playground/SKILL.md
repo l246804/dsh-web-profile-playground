@@ -14,7 +14,10 @@ DSH Web UI.
    run `dsh-playground image build`.
 2. `dsh-playground prepare --scenario <id> --target <name> --json` starts a worker and
    returns `key`, `url`, `home`, `workspace`, `documents`, `stateFile`, `scenarioFile`,
-   `skillPath`, and `archiveDir` when this run archived an old worker.
+   `skillPath`, `warnings` and `archiveDir` when this run archived an old worker.
+   `warnings` lists non-fatal DSH startup warnings such as a plugin that failed to
+   activate (`Error: cannot get property "tools" without inject`). Read it before
+   driving the page: a missing plugin still lets the page open.
 3. `dsh-playground prepare --target <name> --json` is a manual preview. It has no
    scenario and no screenshot requirement.
 4. `dsh-playground stop --target <name> --scenario <id>` stops a scenario worker; add
@@ -49,6 +52,8 @@ env key in both is an error.
 - `profile.patch`: loader patch rows with an `id` (plus any loader overrides such as
   `name`/`disabled`/`config`/`group`/`inject`/`intercept`) or an `insert: [...]` list.
   They are merged into the profile layer, `<home>/profiles/web/cordis.patch.yml`.
+  Wrap DSH `!!js` expressions in `js("...")` (or ``js`...` ``) imported from the
+  package so they serialize as real `!!js` YAML scalars; plain strings stay literal.
   The playground always writes the isolation baseline (`hmr` and `client-hmr` disabled,
   `workspace-controller` documents directory `/dsh/documents`) to the home layer; a
   row in `profile.patch` with the same id overrides it.
@@ -56,14 +61,14 @@ env key in both is an error.
 - `workspace.assets`: path -> source path, or `{ source, root?: "workspace" | "home", readonly? }`;
   copies a file or a directory relative to the config directory.
 - `home.files`: path -> content, written under `$DSH_HOME` (for example `.env`,
-  `pstack/settings.json`, `pstack/models.json`).
+  a plugin's own `<plugin-name>/settings.json`, or `AGENTS.md`).
 - `home.assets`: same forms as `workspace.assets`, default root `"home"`.
 - `env`: environment variables passed to the worker container. Values may reference a
   host variable as `"${VAR}"`; it is resolved at prepare time and a missing host
   variable is an error naming it.
 - `mounts`: extra read-only mounts `{ source, target, readonly? }`. `source` is
   relative to the config directory, `target` must be a new top-level directory under
-  `/dsh` such as `/dsh/native` (not a path inside `/dsh/home`, `/dsh/documents` and the
+  `/dsh` such as `/dsh/team-skills` (not a path inside `/dsh/home`, `/dsh/documents` and the
   other built-in mounts). `readonly` defaults to true.
 
 Credentials: `home.files: { ".env": "DEEPSEEK_API_KEY=..." }` writes `$DSH_HOME/.env`

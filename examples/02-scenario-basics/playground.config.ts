@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { defineConfig } from "dsh-web-profile-playground";
 
 // Host-side .env: copy .env.example to .env and fill DEEPSEEK_API_KEY.
 const envFile = fileURLToPath(new URL("./.env", import.meta.url));
@@ -9,8 +10,7 @@ const containerCommand = (process.env.PLAYGROUND_CONTAINER_COMMAND ?? "docker")
   .split(/\s+/)
   .filter(Boolean);
 
-/** @type {import("../../src/config.ts").PlaygroundConfig} */
-export default {
+export default defineConfig({
   runtime: { containerCommand },
   targets: {
     // Empty seed. Use it for a manual look at an unseeded worker.
@@ -61,4 +61,4 @@ export default {
     },
   },
   scenarios: ["./scenarios/*.ts"],
-};
+});

@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { defineConfig } from "dsh-web-profile-playground";
 
 // Host-side .env: copy .env.example to .env and fill DEEPSEEK_API_KEY.
 const envFile = fileURLToPath(new URL("./.env", import.meta.url));
@@ -10,10 +11,11 @@ const containerCommand = (process.env.PLAYGROUND_CONTAINER_COMMAND ?? "docker")
   .filter(Boolean);
 
 // Keep the target usable without a key. The page opens; a session needs the key.
-const apiKeyEnv = process.env.DEEPSEEK_API_KEY ? { DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY}" } : {};
+const apiKeyEnv: Record<string, string> = process.env.DEEPSEEK_API_KEY
+  ? { DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY}" }
+  : {};
 
-/** @type {import("../../src/config.ts").PlaygroundConfig} */
-export default {
+export default defineConfig({
   runtime: { containerCommand },
   targets: {
     clean: {},
@@ -58,4 +60,4 @@ export default {
     },
   },
   scenarios: [],
-};
+});

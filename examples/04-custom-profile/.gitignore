@@ -1,0 +1,5 @@
+vendor/
+.dsh-playground/
+prepare.json
+report.json
+.env

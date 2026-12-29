@@ -1,4 +1,6 @@
-export default {
+import { defineScenario } from "dsh-web-profile-playground";
+
+export default defineScenario({
   id: "plugin-installed",
   steps: [
     {
@@ -12,4 +14,4 @@ export default {
   rubric:
     "Pass when the plugin manager lists dsh-playground-hello as installed and enabled. Fail if the plugin is absent or reports a load error.",
   targets: ["withPlugin"],
-};
+});

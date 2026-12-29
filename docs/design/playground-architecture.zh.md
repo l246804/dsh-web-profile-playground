@@ -56,10 +56,10 @@ core 只提供让任何一个 Web profile 场景能重复跑起来的机械；�
 | 多方案对比 | 定义 `target` 和 `--target` | 自己设 `baseline`、`withPlugin` |
 | 文件资料 | `workspace.files`、`workspace.assets`、`home.files`、`home.assets` 的复制机制 | 列自己的文件 |
 | 环境变量 | `env`，`"${VAR}"` 从宿主环境解析 | 填 `DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY}"` 等 |
-| 额外只读挂载 | `mounts`，目标在 `/dsh` 下的新顶层路径 | 例如 `/dsh/native` |
+| 额外只读挂载 | `mounts`，目标在 `/dsh` 下的新顶层路径 | 例如 `/dsh/team-skills` |
 | 判定、分析、报告 | 无，不提供 | 插件侧自己的脚本、模板、skill；core 不定义 report.json，也没有 report 命令 |
 | 缺口、覆盖、覆盖率 | 无，不提供 | 自己的脚本、文档、CI |
-| pstack settings、角色文件、native 树 | 无 | `home.files`、`profile.patch`、`mounts` 表达 |
+| 插件私有 JSON 设置、团队自定义 preset、共享 skill 目录 | 无 | `home.files`、`profile.patch`、`mounts` 表达 |
 | 浏览器操作 | 无 | 验证 agent 自己的浏览器工具加随包 skill |
 
 一句话记法：core 拥有机制，插件作者拥有策略。core 里不能出现插件名、场景分类、缺口编号。
@@ -68,7 +68,8 @@ core 只提供让任何一个 Web profile 场景能重复跑起来的机械；�
 `Scenario` 在 `id`、`steps`、`rubric`、`targets` 之外平铺同一组字段。模型和 provider
 不单独设 block，它就是 `profile.patch` 里的 `agent-default-model` 和 `llm-*` 行。
 
-合并规则：target 的 seed 先应用，scenario 的 seed 后应用。`packages` 和 `patch` 追加；
+合并规则：target 的 seed 先应用，scenario 的 seed 后应用。`packages` 拼接去重；`patch`
+里同 `id` 的行由 scenario 覆盖 target，不带 `id` 的行（如 `insert`）追加；
 `workspace.files`、`home.files`、`assets`、`env` 两边声明同一个 key 直接报错，不静默
 覆盖。所有配置对象是 strict schema：多写或拼错的字段（`package` 少 `s`）报错并指出字段
 路径。`screenshot` 只能写在 `steps[i].screenshot`，取 `"before"`、`"after"` 或 `"both"`。
@@ -89,7 +90,7 @@ core 只提供让任何一个 Web profile 场景能重复跑起来的机械；�
 
 ## 环境约定
 
-和 dsh-pstack 旧约定相比：
+和旧版仓库内 playground 约定相比：
 
 - 不再有 `REPOSITORY_ROOT` 和固定的 `playground/` 目录。配置文件可以叫
   `playground.config.ts`，放在项目里任意位置；所有相对路径相对配置文件所在目录。
@@ -98,17 +99,17 @@ core 只提供让任何一个 Web profile 场景能重复跑起来的机械；�
   `web.log`、`home/`、`documents/deepseek-harness/default-workspace/`、`tmp/`、`xdg-runtime/`。
   `state.json` 就含 URL。`key` 是 `配置文件绝对路径 + targetId + (scenarioId ?? "preview")`
   的 sha256 前 12 位。`prepare --reset` 先把旧目录移到
-  `<stateDir>/archive/<key>-<timestamp>/` 再重建，不删证据。
+  `<stateDir>/archive/<key>-<timestamp>-<pid>/` 再重建，不删证据。
 - 容器里固定的四个根是 `/dsh/home`、`/dsh/documents`、`/dsh/tmp`、`/dsh/runtime`；宿主挂
   整个 `/dsh/documents`，默认 workspace 在 `documents/deepseek-harness/default-workspace`
   （容器里是 `/dsh/documents/deepseek-harness/default-workspace`）。`mounts` 可以在 `/dsh`
   下新增不重叠的顶层路径，默认只读。仓库根、宿主 home、scenario/rubric 源文件、别的 worker
   目录永远不挂。需要预置的资料用 `workspace.assets`、`home.assets` 复制，或者 `mounts`
   挂只读目录。
-- 旧 `enabledPluginPackages`、`native` 挂载、`writePstackSettings`、`writeRoleFile` 都不是
-  core 概念；它们分别由 `profile.packages`、`mounts` 加 `profile.patch` 的
-  `@deepseek-ai/dsh-skill-filesystem` 行、`home.files`（`pstack/settings.json`、
-  `pstack/models.json`）表达。
+- 旧的插件包开关、只读资源挂载、插件私有设置文件写入都不是 core 专用概念；它们分别由
+  `profile.packages`、`mounts` 加 `profile.patch` 的
+  `@deepseek-ai/dsh-skill-filesystem` 行、`home.files`（例如任意插件自己的 `settings.json`）
+  表达。
 - 从旧的 `variant` 迁移：`adapted` 就是装了被测插件 tarball 的 target，`native` 是空 target。
 
 ## patch 分层与镜像
@@ -130,7 +131,8 @@ worker 镜像 `dsh-playground:<host-dsh-version>-<arch>` 内含 DSH、pnpm（cor
 ## 依赖全部走 tarball
 
 `profile.packages` 只收 tarball 文件路径（相对配置文件），不收包名和 URL。core 检查文件存在、
-记 sha256、把 tarball 交 `dsh plugin --profile web add` 装进 worker 的 web profile。
+记 sha256、把副本放进 `<home>/.playground-packages/`，再在 worker 镜像的一次性容器里执行
+`dsh plugin --profile web add` 装进 web profile，使 pnpm store 与 tarball 路径在容器内持续有效。
 被测插件和第三方插件走同一条路径。tarball 必须自包含；插件依赖要么打进 bundle，
 要么把依赖的 tarball 也列进来。worker 运行时不访问 npm registry。
 DSH 本身不打 tarball，它在按 `DSH_VERSION` 钉死的 worker 镜像里。

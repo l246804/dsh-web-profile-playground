@@ -2,8 +2,9 @@ const containerCommand = (process.env.PLAYGROUND_CONTAINER_COMMAND ?? "docker")
   .split(/\s+/)
   .filter(Boolean);
 
-/** @type {import("../../src/config.ts").PlaygroundConfig} */
-export default {
+import { defineConfig } from "dsh-web-profile-playground";
+
+export default defineConfig({
   runtime: { containerCommand },
   targets: {
     // No plugin package. Compare the same scenario here.
@@ -16,4 +17,4 @@ export default {
     },
   },
   scenarios: ["./scenarios/*.ts"],
-};
+});

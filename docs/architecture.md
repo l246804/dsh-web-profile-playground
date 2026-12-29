@@ -10,14 +10,15 @@ The repository is a single Vite+ package. `src/` holds the implementation, `test
 
 | Module | Files | Responsibility | Depends on |
 | --- | --- | --- | --- |
-| cli | src/cli.ts | citty commands: doctor, image build, list, prepare, stop; the JSON envelope and exit codes. | config, scenario, container, image, prepare, skill, worker |
-| config | src/config.ts | c12 load and zod strict schema for PlaygroundConfig: runtime, targets, scenarios. | seed |
-| scenario | src/scenario.ts | Scenario schema (steps, rubric, targets plus the shared seed fields), glob loading, target checks, load one scenario by id. | config, seed |
-| seed | src/seed.ts | Seed schema (profile, workspace, home, env, mounts), mergeSeeds, env `${VAR}` resolution, the CORE_PATCH baseline. | none |
+| cli | src/cli.ts | citty commands: doctor, image build, list, prepare, stop; the JSON envelope and exit codes. | config, scenario, container, image, errors, prepare, skill, worker |
+| config | src/config.ts | c12 load and zod strict schema for PlaygroundConfig, `defineConfig()`: runtime, targets, scenarios. | errors, seed |
+| scenario | src/scenario.ts | Scenario schema (steps, rubric, targets plus the shared seed fields), `defineScenario()`, glob loading, target checks, load one scenario by id. | config, errors, seed |
+| seed | src/seed.ts | Seed schema (profile, workspace, home, env, mounts), `mergeSeeds`, `patchLayersFor`, env `${VAR}` resolution, the `CORE_PATCH` baseline. | errors, patch |
+| patch | src/patch.ts | `js()` expression marker for DSH `!!js` patch values and `stringifyPatchYaml` serializer. | none |
 | container | src/container.ts | containerSpec to dockerRunArgs, extra mounts and env, runCommand. | none |
 | image | src/image.ts | dsh version, image tag, image checks and build. | container |
 | worker | src/worker.ts | Worker state, key, paths, lock and transitions. | container |
-| prepare | src/prepare.ts | mergeSeeds, seedWorkspace, seedProfile, start and stop a worker, reset archive. | config, scenario, seed, container, image, worker |
+| prepare | src/prepare.ts | mergeSeeds, seedWorkspace, seedProfile (one-shot setup container), start and stop a worker, reset archive. | config, scenario, seed, patch, errors, container, image, worker |
 | skill | src/skill.ts | Absolute path of the bundled SKILL.md returned as `skillPath`. | none |
 | errors | src/errors.ts | PlaygroundError and its exit-code subclasses: USAGE, CONFIG (1), ENVIRONMENT, START_FAILED (2). | none |
 

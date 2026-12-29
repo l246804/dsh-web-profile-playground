@@ -1,4 +1,6 @@
-export default {
+import { defineScenario } from "dsh-web-profile-playground";
+
+export default defineScenario({
   id: "workspace-note",
   workspace: {
     files: {
@@ -37,4 +39,4 @@ export default {
   rubric:
     "Pass when the default workspace shows all three seeded files with their exact content and a new Session answers from README.md and notes/todo.md without reading files outside the workspace. Fail if a file is missing or the answer contradicts the seeded text.",
   targets: ["unattended"],
-};
+});

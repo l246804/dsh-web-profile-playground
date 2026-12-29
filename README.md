@@ -61,7 +61,9 @@ Install the published package with `npm install -g dsh-web-profile-playground` t
 Minimal `playground.config.ts`:
 
 ```ts
-export default {
+import { defineConfig } from "dsh-web-profile-playground";
+
+export default defineConfig({
   runtime: { containerCommand: ["docker"] },
   targets: {
     dev: {
@@ -70,13 +72,15 @@ export default {
     },
   },
   scenarios: ["./scenarios/*.ts"],
-};
+});
 ```
 
 Minimal `scenarios/hello.ts`:
 
 ```ts
-export default {
+import { defineScenario } from "dsh-web-profile-playground";
+
+export default defineScenario({
   id: "hello",
   steps: [
     { text: "Open the Web UI at the returned URL.", screenshot: "after" },
@@ -84,7 +88,7 @@ export default {
   ],
   rubric: "Pass when the page opens and README.md shows its seeded text.",
   targets: ["dev"],
-};
+});
 ```
 
 The usual sequence:
@@ -107,7 +111,7 @@ Every command takes `--json` and writes one line of JSON to stdout:
 | usage or config error | `{ "ok": false, "command": "...", "error": { "code": "USAGE" or "CONFIG", "message": "..." } }` | 1 |
 | environment or start failure (`ENVIRONMENT`, `START_FAILED`) | the same failure envelope, with `data` when the command has it | 2 |
 
-`doctor --json` returns `data.checks` and `data.skillPath`; when a check fails it exits 2 with `ok: false` and the same `data`. `list --json` returns `data.scenarios`, `data.workers` and `data.skillPath`. `prepare --json` returns `data.key`, `url`, `home`, `workspace`, `documents`, `stateFile`, `scenarioFile` and `skillPath`, plus `archiveDir` after a reset.
+`doctor --json` returns `data.checks` and `data.skillPath`; when a check fails it exits 2 with `ok: false` and the same `data`. `list --json` returns `data.scenarios`, `data.workers` and `data.skillPath`. `prepare --json` returns `data.key`, `url`, `home`, `workspace`, `documents`, `stateFile`, `scenarioFile`, `skillPath` and `warnings`, plus `archiveDir` after a reset. `warnings` surfaces non-fatal DSH startup errors (for example a plugin that failed to activate), which do not stop the Web server from opening.
 
 API key: put `DEEPSEEK_API_KEY` in the host environment and set the target `env` to `{ "DEEPSEEK_API_KEY": "${DEEPSEEK_API_KEY}" }`. The CLI resolves `${VAR}` from the host environment before start and fails when it is unset. A value can also be written to `home.files[".env"]` as `DEEPSEEK_API_KEY=...`; DSH reads that through its credential fallback. Do not write bootstrap variables such as `DSH_HOME` into `.env`.
 
@@ -115,7 +119,7 @@ API key: put `DEEPSEEK_API_KEY` in the host environment and set the target `env`
 
 ## Configuration reference
 
-`playground.config.ts` exports a plain object. The top-level fields are strict:
+`playground.config.ts` exports a config object typed with `defineConfig()`. The top-level fields are strict:
 
 | Field | Shape | Notes |
 | --- | --- | --- |
@@ -127,20 +131,29 @@ A `Target` is the Seed block itself. A `Scenario` is `{ id, steps, rubric, targe
 
 | Seed field | Shape | Written to |
 | --- | --- | --- |
-| `profile.packages` | `string[]` | Tarball paths relative to the config file. Core installs each with `dsh plugin --profile web add` into the worker web profile before start. |
-| `profile.patch` | patch rows | Rows for the profile `cordis.patch.yml`, the layer the settings page reads. DSH loader patch rows, including `{ insert: [...] }`. |
+| `profile.packages` | `string[]` | Tarball paths relative to the config file. Core stages each in `<home>/.playground-packages/` and installs it with `dsh plugin --profile web add` in a one-shot container of the worker image, so pnpm store and tarball paths stay valid inside the worker. |
+| `profile.patch` | patch rows | Rows for the profile `cordis.patch.yml`, the layer the settings page reads. DSH loader patch rows, including `{ insert: [...] }`. Wrap `!!js` expressions with `js()` from the package. |
 | `workspace.files` | `Record<string, string>` | Text files in the worker default workspace. |
 | `workspace.assets` | `Record<string, string \| { source; root? }>` | Copy files from a path relative to the config directory. |
 | `home.files` | `Record<string, string>` | Text files in `$DSH_HOME`. |
 | `home.assets` | same as `workspace.assets` | Copy files into `$DSH_HOME`. |
 | `env` | `Record<string, string>` | Environment variables for the worker container. A `"${VAR}"` value is resolved from the host environment. |
-| `mounts` | `Array<{ source; target; readonly? }>` | Extra read-only mounts. `source` is relative to the config file. `target` is a new top-level path under `/dsh`, such as `/dsh/native`. |
+| `mounts` | `Array<{ source; target; readonly? }>` | Extra read-only mounts. `source` is relative to the config file. `target` is a new top-level path under `/dsh`, such as `/dsh/team-skills`. |
 
 Merge rule: the target seed is applied first, the scenario seed after. `packages` concatenates without duplicates. For `patch`, a scenario row with the same `id` replaces the target row, while rows without an `id` (such as `insert` lists) append in order. When both sides declare the same `workspace.files`, `home.files`, `assets` or `env` key, the command fails instead of silently overwriting.
 
 All config objects use a strict schema. A misspelled field such as `package` in place of `packages`, or a top-level `screenshot`, fails and names the field path. `screenshot` belongs only on `steps[i].screenshot` and takes `"before"`, `"after"` or `"both"`.
 
-Write the config and scenario files as plain `export default { ... }`. Then the CLI loads them with no installed package. For editor type hints, add a JSDoc `@type` that imports `PlaygroundConfig` from the repository's `src/config.ts`.
+### Helper functions (`defineConfig`, `defineScenario`, `js`)
+
+All three are exported from `dsh-web-profile-playground`:
+
+- `defineConfig(config)` and `defineScenario(scenario)` are identity helpers. At runtime they return the object unchanged. Their value is editor autocomplete, compile-time checking of field names and enums (for example `screenshot` values), and rejection of misspelled extra keys.
+- `js("process.platform === 'win32'")` (or as a template tag, ``js`...` ``) marks a DSH `!!js` loader expression. It is only for `profile.patch` fields such as `disabled` or `config` values where DSH evaluates expressions. Ordinary strings are never evaluated as code.
+
+Plain `export default { ... }` without imports also works if your config files do not resolve the package name; `defineConfig` and `defineScenario` only add types and IDE hints.
+
+When working inside this source checkout after `vp run build`, example files can import `dsh-web-profile-playground` directly through Node's package self-reference (no `npm install` needed). After publishing or linking the package, your own project imports the same package name normally.
 
 <a id="examples"></a>
 
@@ -151,7 +164,7 @@ Write the config and scenario files as plain `export default { ... }`. Then the 
 - [01-manual-preview](./examples/01-manual-preview/README.md): manual preview without a scenario; `clean` and `seeded` targets; workspace files, assets and a profile patch.
 - [02-scenario-basics](./examples/02-scenario-basics/README.md): two natural-language scenarios with a rubric, workspace seeds, screenshot markers and the two ways to pass a model key.
 - [03-plugin-sandbox](./examples/03-plugin-sandbox/README.md): a real minimal DSH plugin tarball, baseline vs withPlugin targets, runtime plugin install from the page.
-- [04-pstack-custom](./examples/04-pstack-custom/README.md): a dsh-pstack style setup with a read-only native skill tree mount, pstack settings and roles, and an example-owned report script.
+- [04-custom-profile](./examples/04-custom-profile/README.md): deep customization without changing core. A custom tool plugin tarball, a read-only team skill mount, a custom `agent-preset` persona and default preset, `home.files` team rules, `js()` expressions, and an example-owned report script that reads session logs.
 
 <a id="how-it-works"></a>
 

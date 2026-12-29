@@ -61,7 +61,9 @@ node dist/cli.mjs image build
 最小 `playground.config.ts`：
 
 ```ts
-export default {
+import { defineConfig } from "dsh-web-profile-playground";
+
+export default defineConfig({
   runtime: { containerCommand: ["docker"] },
   targets: {
     dev: {
@@ -70,13 +72,15 @@ export default {
     },
   },
   scenarios: ["./scenarios/*.ts"],
-};
+});
 ```
 
 最小 `scenarios/hello.ts`：
 
 ```ts
-export default {
+import { defineScenario } from "dsh-web-profile-playground";
+
+export default defineScenario({
   id: "hello",
   steps: [
     { text: "Open the Web UI at the returned URL.", screenshot: "after" },
@@ -84,7 +88,7 @@ export default {
   ],
   rubric: "Pass when the page opens and README.md shows its seeded text.",
   targets: ["dev"],
-};
+});
 ```
 
 常用命令序列：
@@ -107,7 +111,7 @@ dsh-playground stop --target dev --scenario hello
 | 用法或配置错误 | `{ "ok": false, "command": "...", "error": { "code": "USAGE" 或 "CONFIG", "message": "..." } }` | 1 |
 | 环境或启动失败（`ENVIRONMENT`、`START_FAILED`） | 同样的失败信封，命令有数据时带 `data` | 2 |
 
-`doctor --json` 返回 `data.checks` 和 `data.skillPath`；检查失败时退出码 2，`ok: false`，带同样的 `data`。`list --json` 返回 `data.scenarios`、`data.workers` 和 `data.skillPath`。`prepare --json` 返回 `data.key`、`url`、`home`、`workspace`、`documents`、`stateFile`、`scenarioFile` 和 `skillPath`，重置后还带 `archiveDir`。
+`doctor --json` 返回 `data.checks` 和 `data.skillPath`；检查失败时退出码 2，`ok: false`，带同样的 `data`。`list --json` 返回 `data.scenarios`、`data.workers` 和 `data.skillPath`。`prepare --json` 返回 `data.key`、`url`、`home`、`workspace`、`documents`、`stateFile`、`scenarioFile`、`skillPath` 和 `warnings`，重置后还带 `archiveDir`。`warnings` 会列出非致命的 DSH 启动告警（例如某个插件激活失败），这类错误不会阻止页面打开。
 
 API key：在宿主环境变量里设 `DEEPSEEK_API_KEY`，再把 target 的 `env` 设为 `{ "DEEPSEEK_API_KEY": "${DEEPSEEK_API_KEY}" }`。CLI 在启动前从宿主环境解析 `${VAR}`，没设会报错。也可以把 `DEEPSEEK_API_KEY=...` 写进 `home.files[".env"]`，DSH 的 credential fallback 会读它。不要在 `.env` 里写 `DSH_HOME` 这类 bootstrap 变量。
 
@@ -115,7 +119,7 @@ API key：在宿主环境变量里设 `DEEPSEEK_API_KEY`，再把 target 的 `en
 
 ## 配置参考
 
-`playground.config.ts` 导出普通对象。顶层字段是 strict 的：
+`playground.config.ts` 导出用 `defineConfig()` 约束类型的配置对象。顶层字段是 strict 的：
 
 | 字段 | 形状 | 说明 |
 | --- | --- | --- |
@@ -127,20 +131,29 @@ API key：在宿主环境变量里设 `DEEPSEEK_API_KEY`，再把 target 的 `en
 
 | Seed 字段 | 形状 | 写到哪里 |
 | --- | --- | --- |
-| `profile.packages` | `string[]` | 相对配置文件的 tarball 路径。启动前 core 用 `dsh plugin --profile web add` 装进 worker 的 web profile。 |
-| `profile.patch` | patch 行 | 写进 profile 的 `cordis.patch.yml`，设置页读的也是这一层。DSH loader patch 行，包括 `{ insert: [...] }`。 |
+| `profile.packages` | `string[]` | 相对配置文件的 tarball 路径。core 把副本放进 `<home>/.playground-packages/`，再在 worker 镜像的一次性容器里执行 `dsh plugin --profile web add`，确保容器内 pnpm store 和 tarball 路径持续有效。 |
+| `profile.patch` | patch 行 | 写进 profile 的 `cordis.patch.yml`，设置页读的也是这一层。DSH loader patch 行，包括 `{ insert: [...] }`；`!!js` 表达式用包导出的 `js()` 包裹。 |
 | `workspace.files` | `Record<string, string>` | 写入 worker 默认 workspace 的文本文件。 |
 | `workspace.assets` | `Record<string, string \| { source; root? }>` | 从相对配置文件目录的源文件复制。 |
 | `home.files` | `Record<string, string>` | 写入 `$DSH_HOME` 的文本文件。 |
 | `home.assets` | 同 `workspace.assets` | 复制文件到 `$DSH_HOME`。 |
 | `env` | `Record<string, string>` | worker 容器的环境变量。`"${VAR}"` 值从宿主环境解析。 |
-| `mounts` | `Array<{ source; target; readonly? }>` | 额外只读挂载。`source` 相对配置文件。`target` 是 `/dsh` 下的新顶层路径，例如 `/dsh/native`。 |
+| `mounts` | `Array<{ source; target; readonly? }>` | 额外只读挂载。`source` 相对配置文件。`target` 是 `/dsh` 下的新顶层路径，例如 `/dsh/team-skills`。 |
 
 合并规则：先应用 target 的 seed，再应用 scenario 的 seed。`packages` 拼接并去重。`patch` 中带相同 `id` 的行由 scenario 覆盖 target，不带 `id` 的行（如 `insert` 列表）按顺序追加。两边同时声明同一个 `workspace.files`、`home.files`、`assets` 或 `env` key 时直接报错，不静默覆盖。
 
 所有配置对象都是 strict schema。拼错的字段（用 `package` 代替 `packages`，或顶层 `screenshot`）会报错并指出字段路径。`screenshot` 只能写在 `steps[i].screenshot`，取 `"before"`、`"after"` 或 `"both"`。
 
-配置和 scenario 文件都写成纯 `export default { ... }`，这样不安装任何包 CLI 也能加载它们。需要编辑器类型提示时，用 JSDoc `@type` 从仓库的 `src/config.ts` 导入 `PlaygroundConfig`。
+### 辅助函数（`defineConfig`、`defineScenario`、`js`）
+
+三者都从 `dsh-web-profile-playground` 导出：
+
+- `defineConfig(config)` 和 `defineScenario(scenario)` 是恒等函数，运行时原样返回对象。它们的作用是给编辑器提供字段和枚举值（例如 `screenshot` 的取值）自动补全、编译期检查拼错的字段和多写的顶层键。
+- `js("process.platform === 'win32'")`（或模板标签 ``js`...` ``）用来声明 DSH 的 `!!js` 表达式，只用于 `profile.patch` 里 DSH 会求值的字段（例如 `disabled` 或 `config` 内的值）。普通字符串永远不会被当成代码执行。
+
+如果你的配置不解析包名，直接 `export default { ... }` 不写辅助函数也可以，`defineConfig` / `defineScenario` 只增加类型和编辑器提示。
+
+在本源码仓库里（先执行过 `vp run build`），示例目录下的文件可以直接写 `from "dsh-web-profile-playground"`（Node 的包名自引用机制，不需要 `npm install`）；包发布或被 `link` 后，你自己的项目也按普通包名导入即可。
 
 <a id="examples"></a>
 
@@ -151,7 +164,7 @@ API key：在宿主环境变量里设 `DEEPSEEK_API_KEY`，再把 target 的 `en
 - [01-manual-preview](./examples/01-manual-preview/README.md)：无 scenario 的手动预览；`clean` 和 `seeded` 两个 target；workspace 文件、asset 和 profile patch。
 - [02-scenario-basics](./examples/02-scenario-basics/README.md)：两个自然语言场景，带 rubric、workspace 种子、截图标记，以及模型 key 的两种配法。
 - [03-plugin-sandbox](./examples/03-plugin-sandbox/README.md)：一个真实的最小 DSH 插件 tarball，`baseline` 与 `withPlugin` 两个 target，页面里运行中安装插件。
-- [04-pstack-custom](./examples/04-pstack-custom/README.md)：按 dsh-pstack 定制的示例，含只读 native 技能树挂载、pstack settings 与 roles、插件侧自己的报告脚本。
+- [04-custom-profile](./examples/04-custom-profile/README.md)：不改 core 的深度自定义组合。自研工具插件 tarball、团队 skill 只读挂载、自定义 `agent-preset` 人设与默认 preset、`home.files` 团队规则、`js()` 表达式，以及读取会话日志的插件侧报告脚本。
 
 <a id="how-it-works"></a>
 
