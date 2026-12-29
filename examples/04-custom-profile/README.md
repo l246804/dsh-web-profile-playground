@@ -1,78 +1,83 @@
 # 04 自定义组合档案
 
-演示怎样只用 playground 的通用机制，把一个普通 web profile 定制成团队自己的工作台。不需要改 core，也不绑定任何特定插件生态。
+演示只用 playground 的通用 Seed 机制，把一个普通 `web` profile 定制成团队自己的工作台：自研工具插件、自定义 Agent preset、团队 skill 只读挂载和 profile 附属文件，外加一个插件侧自己的汇总脚本。
+
+通用前置条件、`dsh-playground` 命令替代写法以及怎么开浏览器跑场景、截图和取证，统一见 [示例总览](../README.md) 与 [验证 skill](../../skills/dsh-web-profile-playground/SKILL.md)。本 README 只说明这个示例特有的配置和汇总脚本。
 
 ## 文件
 
-- `playground.config.ts`：入口，只做 `defineConfig` 组装（`runtime.containerCommand`、`runtime.networkMode`、targets 和 scenarios）。
-- `targets.ts`：`baseline` 和 `teamReviewer` 两个 target 的定义。
+- `playground.config.ts`：`defineConfig` 组装（支持 `PLAYGROUND_NETWORK_MODE=host` 切换网络模式）。
+- `targets.ts`：`baseline`（默认 preset 加模型/权限 patch）和 `teamReviewer`（完整团队定制）两个 target。
 - `patches.ts`：`unattendedApproval`、`teamReviewerPresetRow` 和组装好的 profile patch 列表。
 - `model-config.ts`：模型路由 `modelPatch`、API key `envForModel` 和 `.env` 加载。
+- `plugin/`：`team-review-toolkit` 插件，用 `ctx.tools.register(...)` 注册自定义工具 `review_checklist`，并从自己的 `cordis.patch.yml` 行 `config.teamName` 读取团队名。
+- `team-skills/review-policy/SKILL.md`：团队评审规范 skill。
+- `scripts/pack-toolkit.mjs`：把 `plugin/` 打包成 `vendor/team-review-toolkit-1.0.0.tgz`。
+- `scripts/summarize.mjs`：插件侧自带的汇总脚本，通过运行中 worker 的 HTTP RPC 读取会话记录生成 `report.json`。
 
-`teamReviewer` target 同时用了五种 seed 能力：
+`teamReviewer` target 用到的五种 seed 能力：
 
-1. **`profile.packages`**：装本目录自带的 `plugin/` 包 `team-review-toolkit`，它用零外部依赖的 `ctx.tools.register(...)` 注册了一个自定义模型工具 `review_checklist`，并从自己 patch 行的 `config.teamName` 读取团队名。
-2. **`mounts`**：把团队共享的 `./team-skills` 以只读方式挂到容器内 `/dsh/team-skills`，仓库源码不进容器也能用里面的 skill。
+1. **`profile.packages`**：预装 `./vendor/team-review-toolkit-1.0.0.tgz`。
+2. **`mounts`**：把 `./team-skills` 只读挂到容器内 `/dsh/team-skills`。
 3. **`profile.patch`**：
-   - 用 `{ insert: [...] }` 声明一行 `@deepseek-ai/dsh-agent-preset`，组成一个叫 `team-reviewer` 的自定义 Agent preset（自带人设提示词、文件读取工具、skill 发现目录 `customSkillDirs: ["/dsh/team-skills"]` 和 `skill` 工具）；
-   - 修改 `agent-preset-registry` 把默认 preset 改成 `team-reviewer`；
-   - 设置默认模型和无人值守权限，让验证 agent 自己就能把场景跑完。
-4. **`dshHome.files` 和 `profileHome.files`**：分别往 `$DSH_HOME/AGENTS.md` 写团队规则文件，往 `$DSH_HOME/profiles/web/team-profile-notes.md` 写 profile 附属说明。
-5. **插件侧报告脚本** `scripts/summarize.mjs`：在 playground 之外从正在运行的 worker 读取会话记录（通过 DSH 自带的会话查询能力，不直接读磁盘存储文件），检查会话里是否真的调了 `review_checklist`、是否把 token 泄漏标成了 `P0`，输出 `report.json`。core 完全不感知这个脚本。要在 `dsh-playground stop` 停止 worker 之前运行。
+   - 用 `{ insert: [...] }` 声明 `@deepseek-ai/dsh-agent-preset`，定义 `team-reviewer` preset（人设提示词、文件读取工具、只指向 `/dsh/team-skills` 的 skill 目录和 `skill` 工具）。
+   - 把 `agent-preset-registry` 的 `default` 设为 `team-reviewer`。
+   - 设置默认模型（`agent-default-model`）与无人值守权限（`approval`、`permission`）。
+4. **`dshHome.files` 和 `profileHome.files`**：分别往 `$DSH_HOME/AGENTS.md` 写团队规则、往 `$DSH_HOME/profiles/web/team-profile-notes.md` 写说明文件。
+5. **`scripts/summarize.mjs`**：在 worker 外部通过 DSH 会话查询接口读取证据，判断会话是否调用了 `review_checklist`、模型最终回复里是否把 token 泄漏标成了 `P0` 等，输出到本目录的 `report.json`。core 不读取也不格式化这个报告。
 
 ## 准备 tarball
 
-在本目录先打包示例插件（默认调 `pnpm pack`，也可以用 `PLAYGROUND_PACK_COMMAND=npm`）：
+在本目录先打包插件（默认 `pnpm pack`，也可设 `PLAYGROUND_PACK_COMMAND=npm`）：
 
 ```sh
 node scripts/pack-toolkit.mjs
 ```
 
-## 运行
+## 运行示例
 
-先在仓库根构建 CLI（如果还没构建过）：`vp install && vp run build`。然后在本目录执行（这里用 `node ../../dist/cli.mjs`，装了包或 link 之后可以直接写 `dsh-playground`）：
+按 [验证 skill](../../skills/dsh-web-profile-playground/SKILL.md) 的流程准备并驱动场景：
 
-```sh
-node ../../dist/cli.mjs image build
-node ../../dist/cli.mjs prepare --target teamReviewer --scenario custom-reviewer-preset --json > prepare.json
-node scripts/summarize.mjs prepare.json
-cat report.json
-```
+1. 准备模型 key：把 `.env.example` 复制成 `.env` 填入 `DEEPSEEK_API_KEY`，或直接 `export DEEPSEEK_API_KEY=...`。
+2. 准备 worker：`dsh-playground prepare --target teamReviewer --scenario custom-reviewer-preset --json > prepare.json`。
+3. **先打开页面跑完场景**：按 `SKILL.md` 的步骤，用浏览器工具打开 `prepare.json` 里的 `data.url`，读取 `data.scenarioFile` 中的 `steps` 并在页面上逐条执行，直到 agent 完成回复并拿到完整截图和页面证据。
+4. **在停止前运行汇总脚本**：worker 保持运行，在本目录执行：
+   ```sh
+   node scripts/summarize.mjs prepare.json
+   cat report.json
+   ```
+   `summarize.mjs` 必须在打开过会话、跑过至少一轮对话之后执行（刚 `prepare` 完还没任何会话时，`session/list` 为空，脚本会报错退出）。
+5. 用完按 `SKILL.md` 停止 worker（例如 `dsh-playground stop --all`）。文件保留在 `.dsh-playground/`；重跑加 `--reset` 时旧目录会归档到 `.dsh-playground/archive/`。
 
-`summarize.mjs` 从运行中的 worker 读取会话记录证据（不依赖具体存储文件格式）；必须在 `dsh-playground stop` 停止 worker 之前运行。
+对比基线（不装插件、不改默认 preset）：换成 `--target baseline --scenario stock-preset` 按同样流程执行。
 
-对比基线（不装插件、不改默认 preset）：
+### `summarize.mjs` 报告字段
 
-```sh
-node ../../dist/cli.mjs prepare --target baseline --scenario stock-preset
-```
+脚本只从 `assistant/message` 事件里提取模型的最终文本（`replyPreview` 为前 500 字），从 `tool/call` 和 `tool/result` 事件里核对工具名与工具返回内容（不会把读到的源码或工具输出误当成模型的回答）：
 
-用完停止（确认 `summarize.mjs` 已在 `dsh-playground stop` 之前跑完；文件保留；想重跑加 `--reset`，旧目录会归档到 `.dsh-playground/archive/` 而不是被删除）：
+- `turnCompleted` / `turnFailed` / `failureCode` / `failureMessage`：根据 `turn/end` 事件的 `reason.kind` 和结构化错误码填写。
+- `calledReviewChecklist`：会话既调用了 `review_checklist` 工具，也收到了包含 `Core Platform checklist` 的工具结果。
+- `mentionsTokenLeak` / `mentionsP0`：模型的助手回复文本里提到了 token 泄漏问题以及 `P0` 严重级别。该脚本输出的是插件侧摘要，最终判定仍以验证 skill 的流程和截图为准。
 
-```sh
-node ../../dist/cli.mjs stop --all
-```
+## 模型 API key 与自定义网关
 
-## 模型 API key 与模型路由
+`model-config.ts` 默认走 `deepseek-official` / `deepseek-flash`。如果要用本机 OpenAI 兼容网关，在 `patches.ts` 的 profile patch 列表里加一行 `llm-pi-ai` provider 配置（bridge 网络下网关地址写 `http://host.docker.internal:<port>/v1`），并用环境变量 `PLAYGROUND_MODEL_PROVIDER` 和 `PLAYGROUND_MODEL_ID` 指定路由（必要时用 `PLAYGROUND_MODEL_EFFORT` 指定推理强度；若模型不支持 `reasoningEffort` 就不要设它，并在模型条目声明 `reasoning: true`）：
 
-- **DeepSeek 官方 key**：把 `.env.example` 复制成 `.env` 填上 `DEEPSEEK_API_KEY`，或者直接 `export DEEPSEEK_API_KEY=...`。`model-config.ts` 的 `envForModel` 会把它通过 `env` 传进容器。
-- **自定义模型网关**（例如本机 OpenAI 兼容网关）：默认 bridge 网络下，容器里的 `127.0.0.1` 是容器自己，网关地址要写 `http://host.docker.internal:<port>/v1`。在 `patches.ts` 的 profile patch 列表里加一行 `llm-pi-ai` provider 配置，并用 `PLAYGROUND_MODEL_PROVIDER` / `PLAYGROUND_MODEL_ID` 指定路由（模型路由片段见 `model-config.ts` 的 `modelPatch`；如果自定义模型不支持 `reasoningEffort`，请把该行里的 `reasoningEffort` 删掉，或者声明 `reasoning: true`）：
-
-  ```ts
-  {
-    id: "llm-pi-ai",
-    name: "@deepseek-ai/dsh-llm-pi-ai",
-    config: {
-      providers: {
-        local: {
-          apiKeyEnv: "LOCAL_LLM_KEY",
-          api: "openai-completions",
-          baseURL: "http://host.docker.internal:8317/v1",
-          models: [{ id: "my-model", name: "My Model", contextWindow: 128000, maxTokens: 8192, input: ["text"], reasoning: true }],
-        },
+```ts
+{
+  id: "llm-pi-ai",
+  name: "@deepseek-ai/dsh-llm-pi-ai",
+  config: {
+    providers: {
+      local: {
+        apiKeyEnv: "LOCAL_LLM_KEY",
+        api: "openai-completions",
+        baseURL: "http://host.docker.internal:8317/v1",
+        models: [{ id: "my-model", name: "My Model", contextWindow: 128000, maxTokens: 8192, input: ["text"], reasoning: true }],
       },
     },
-  }
-  ```
+  },
+}
+```
 
-  同时 `env` 里传上 `LOCAL_LLM_KEY: "${LOCAL_LLM_KEY}"`。
+同时在 target 的 `env` 里加上 `LOCAL_LLM_KEY: "${LOCAL_LLM_KEY}"`。

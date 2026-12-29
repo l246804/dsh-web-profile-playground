@@ -5,8 +5,8 @@
 ## Prerequisites
 
 - Node matching `engines.node` in `package.json`.
-- `pnpm` matching `packageManager` (`corepack enable` or `vp install`).
-- `dsh` on `PATH` and a container CLI (`docker`, `podman` or `nerdctl`) for end-to-end runs.
+- `pnpm` matching `packageManager` (installed automatically via `vp install`).
+- `dsh` on `PATH` (or `DSH_BIN` pointing to it) and a Docker-compatible CLI (`docker`, `podman` or `nerdctl`) for real container runs.
 
 ## Setup and checks
 
@@ -16,29 +16,27 @@ This repository uses Vite+ (`vp`):
 vp install
 vp run build
 vp check
+vp run typecheck
 vp test
 ```
 
-Or run the full CI script in one command (this runs automatically before `bumpp` bumps a version):
+`pnpm run ci` runs the whole chain in order (`vp run build && vp check && vp run typecheck && vp test`). `package.json` `preversion` is set to `pnpm run ci`, and `bumpp` runs `preversion` before bumping a version.
+
+Unit tests run without Docker: container and `dsh` calls in `tests/` use fake executables and local HTTP servers. For real container checks, build the worker image and run an example under [examples/](./examples/README.md):
 
 ```sh
-pnpm run ci
-```
-
-Unit tests run without Docker: container and `dsh` calls in `tests/` use fake executables and local HTTP servers. For real container checks, build the worker image and run any example under [examples/](./examples/README.md):
-
-```sh
+vp run build
 node dist/cli.mjs image build
 ```
 
 ## Repository layout
 
-- `src/`: CLI (`cli.ts`) and library (`index.ts`) implementation. Module boundaries and dependency rules are in [docs/architecture.md](./docs/architecture.md).
+- `src/`: CLI (`cli.ts`) and library (`index.ts`) implementation. Module boundaries are in [docs/architecture.md](./docs/architecture.md).
 - `docker/`: worker image `Dockerfile` and `entrypoint.sh` shipped inside the npm package.
 - `skills/`: bundled verification skill shipped inside the npm package.
-- `examples/`: runnable projects, one directory per scenario type.
+- `examples/`: runnable example projects, one directory per project.
 - `tests/`: Vitest tests run through `vp test`.
-- `docs/adr/` and `GLOSSARY.md`: domain terms and recorded design decisions. Before changing a module boundary, read [docs/architecture.md](./docs/architecture.md); follow [docs/agents/domain.md](./docs/agents/domain.md) when a decision changes.
+- `docs/adr/` and `GLOSSARY.md`: recorded design decisions and domain terms. Follow [docs/agents/domain.md](./docs/agents/domain.md) when a decision changes; before changing a module boundary, update [docs/architecture.md](./docs/architecture.md) and its dependency table.
 
 ## Commit conventions
 
@@ -78,8 +76,9 @@ npm requires a package to exist on the registry before a trusted publisher can b
 
 ## 贡献指南
 
-- 环境要求：Node 满足 `package.json` 的 `engines.node`，使用 `packageManager` 声明的 pnpm 版本。
+- 环境要求：Node 满足 `package.json` 的 `engines.node`，使用 `packageManager` 声明的 pnpm 版本。端到端运行还需要 `dsh`（或 `DSH_BIN`）和容器 CLI。
 - 本地检查：运行 `pnpm run ci`（依次执行构建、`vp check`、类型检查和 `vp test`）。单测不依赖真实 Docker。
+- 文档位置：命令、JSON 契约和配置字段写在 `README.md` 与 `README.zh.md`（两份一起更新）；模块边界写在 `docs/architecture.md`；agent 验证流程写在 `skills/dsh-web-profile-playground/SKILL.md`。
 - 提交规范：使用 [Conventional Commits](https://www.conventionalcommits.org/)（`type(scope): subject`），发版说明由 `changelogithub` 自动生成。
 - 发版流程：运行 `pnpm release`（或 `pnpm release <版本号>`）。`bumpp` 会先跑 CI、更新 `package.json`、生成 `chore(release): vX.Y.Z` 提交与 `vX.Y.Z` tag 并推送到远端，随后由 GitHub Actions 通过 npm OIDC 自动发布到 npm。
 - 首次 npm 设置：包必须先在 npm 上存在才能绑定 OIDC。请先在本机终端执行 `npm login` 和 `pnpm publish --access public` 发布首版，再用 `npm trust github dsh-web-profile-playground --repo l246804/dsh-web-profile-playground --file release.yml --allow-publish -y` 绑定 GitHub Actions 可信发布方（要求账号开启 2FA、npm CLI >= 11.15.0）。完整命令见上方英文小节。

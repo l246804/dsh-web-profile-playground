@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted, 2026-12-29. Seed root naming in item 1 is refined by ADR 0002.
+Accepted, 2026-12-29. Refined during implementation:
+- Seed root naming and the four roots (`workspace`, `dshHome`, `home`, `profileHome`) are finalized in ADR 0002.
+- Item 3 archive directory names include the process id (`<key>-<timestamp>-<pid>`), and `key` hashes an empty scenario id as the manual-preview marker (so a scenario named `preview` never collides with a manual preview).
 
 ## Context
 
