@@ -1,11 +1,11 @@
 import { createHash, randomBytes } from "node:crypto";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   renameSync,
-  rmSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -34,7 +34,7 @@ export interface WorkerState {
 }
 
 /** state.json is external data: parse it at the boundary instead of trusting the file. */
-const WorkerStateSchema = z.object({
+const WorkerStateSchema = z.strictObject({
   version: z.literal(WORKER_STATE_VERSION),
   key: z.string(),
   target: z.string(),
@@ -54,6 +54,7 @@ export interface WorkerPaths {
   stateFile: string;
   logFile: string;
   home: string;
+  documents: string;
   workspace: string;
   tmp: string;
   runtime: string;
@@ -77,22 +78,21 @@ export function workerKey(configFile: string, target: string, scenarioId: string
 /** Every file one worker owns, all under stateDir/<key>. */
 export function workerPaths(stateDir: string, key: string): WorkerPaths {
   const root = join(stateDir, key);
+  const documents = join(root, "documents");
   return {
     key,
     root,
     stateFile: join(root, "state.json"),
     logFile: join(root, "web.log"),
     home: join(root, "home"),
-    workspace: join(root, "workspace"),
+    documents,
+    workspace: join(documents, "deepseek-harness", "default-workspace"),
     tmp: join(root, "tmp"),
     runtime: join(root, "xdg-runtime"),
   };
 }
 
-/**
- * The state machine from the architecture design. Only `prepare --reset` restarts a
- * worker, and that path is `startWorker`, so no other transition reaches `preparing`.
- */
+/** The state machine: a new state file is always written as `preparing` by `startWorker`. */
 const ALLOWED_TRANSITIONS: Record<WorkerStatus, readonly WorkerStatus[]> = {
   preparing: ["running", "failed", "stopped"],
   running: ["stopped"],
@@ -127,7 +127,7 @@ export function listWorkerStates(stateDir: string): WorkerState[] {
   if (!existsSync(stateDir)) return [];
   const states: WorkerState[] = [];
   for (const entry of readdirSync(stateDir, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
+    if (!entry.isDirectory() || entry.name === "archive") continue;
     const state = readWorkerState(workerPaths(stateDir, entry.name));
     if (state !== null) states.push(state);
   }
@@ -155,11 +155,6 @@ export function acquireLock(paths: WorkerPaths): () => void {
   };
 }
 
-/** Delete the worker files. Only a reset does this; stop keeps them. */
-export function removeWorkerDir(paths: WorkerPaths): void {
-  rmSync(paths.root, { recursive: true, force: true });
-}
-
 export interface WorkerIdentity {
   target: string;
   /** The scenario under test; null is a manual preview. */
@@ -170,20 +165,26 @@ export interface WorkerIdentity {
  * Create the worker directories and record the worker as preparing. An existing
  * worker is refused; only a reset may replace it.
  */
-export function startWorker(
-  paths: WorkerPaths,
-  identity: WorkerIdentity,
-  options: { reset?: boolean } = {},
-): WorkerState {
+export function startWorker(paths: WorkerPaths, identity: WorkerIdentity): WorkerState {
   const existing = readWorkerState(paths);
-  if (existing !== null && options.reset !== true) {
+  if (existing !== null) {
     throw new Error(
       `worker ${paths.key} already exists (${existing.status}); use --reset to rebuild it`,
     );
   }
-  for (const directory of [paths.home, paths.workspace, paths.tmp, paths.runtime]) {
+  if (existsSync(paths.root)) {
+    throw new Error(`worker ${paths.key} already exists; use --reset to rebuild it`);
+  }
+  for (const directory of [
+    paths.home,
+    paths.documents,
+    paths.workspace,
+    paths.tmp,
+    paths.runtime,
+  ]) {
     mkdirSync(directory, { recursive: true });
   }
+  chmodSync(paths.runtime, 0o700);
   const now = new Date().toISOString();
   const state: WorkerState = {
     version: WORKER_STATE_VERSION,
@@ -192,7 +193,7 @@ export function startWorker(
     scenario: identity.scenarioId,
     status: "preparing",
     containerName: containerName(paths.key),
-    createdAt: existing?.createdAt ?? now,
+    createdAt: now,
     updatedAt: now,
   };
   writeWorkerState(paths, state);

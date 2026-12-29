@@ -3,35 +3,26 @@ import { dirname, resolve } from "node:path";
 import { createDefineConfig, loadConfig } from "c12";
 import { z } from "zod";
 
-export class ConfigError extends Error {
-  constructor(message: string, options?: ErrorOptions) {
-    super(message, options);
-    this.name = "ConfigError";
-  }
-}
+import { ConfigError } from "./errors.ts";
+import { SeedFields } from "./seed.ts";
+
+export { ConfigError, PlaygroundError, UsageError } from "./errors.ts";
 
 export const NetworkModeSchema = z.enum(["bridge", "host"]);
 export type NetworkMode = z.infer<typeof NetworkModeSchema>;
 
-export const TargetProfileSchema = z.object({
-  packages: z.array(z.string().min(1)).optional(),
-  patch: z.array(z.unknown()).optional(),
-});
-export type TargetProfile = z.infer<typeof TargetProfileSchema>;
-
-export const TargetSchema = z.object({
-  profile: TargetProfileSchema.optional(),
-});
+/** A target is nothing but a named seed; the scenario seed merges on top of it. */
+export const TargetSchema = z.strictObject(SeedFields.shape);
 export type Target = z.infer<typeof TargetSchema>;
 
-export const RuntimeConfigSchema = z.object({
+export const RuntimeConfigSchema = z.strictObject({
   containerCommand: z.array(z.string().min(1)).min(1),
   stateDir: z.string().min(1).default(".dsh-playground"),
   networkMode: NetworkModeSchema.default("bridge"),
 });
 export type RuntimeConfig = z.infer<typeof RuntimeConfigSchema>;
 
-export const PlaygroundConfigSchema = z.object({
+export const PlaygroundConfigSchema = z.strictObject({
   runtime: RuntimeConfigSchema,
   targets: z.record(z.string(), TargetSchema),
   scenarios: z.array(z.string()).default([]),
@@ -51,11 +42,15 @@ export interface LoadPlaygroundConfigOptions {
   configFile?: string;
 }
 
+function issuePath(issue: z.ZodError["issues"][number]): string {
+  const parts = issue.path.map(String);
+  if (issue.code === "unrecognized_keys") parts.push(...issue.keys);
+  return parts.length > 0 ? parts.join(".") : "(root)";
+}
+
 function formatIssues(error: z.ZodError, configFile: string): string {
   const issues = error.issues
-    .map(
-      (issue) => `  - ${issue.path.length > 0 ? issue.path.join(".") : "(root)"}: ${issue.message}`,
-    )
+    .map((issue) => `  - ${issuePath(issue)}: ${issue.message}`)
     .join("\n");
   return `Invalid playground config at ${configFile}:\n${issues}`;
 }

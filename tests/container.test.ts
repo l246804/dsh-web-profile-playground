@@ -10,7 +10,7 @@ import {
 
 const PATHS = {
   home: "/state/abc/home",
-  workspace: "/state/abc/workspace",
+  documents: "/state/abc/documents",
   tmp: "/state/abc/tmp",
   runtime: "/state/abc/xdg-runtime",
 };
@@ -26,7 +26,7 @@ describe("containerSpec", () => {
     });
 
     expect(spec.mounts).toEqual([
-      { source: PATHS.workspace, target: CONTAINER_LAYOUT.workspace, readonly: false },
+      { source: PATHS.documents, target: CONTAINER_LAYOUT.documents, readonly: false },
       { source: PATHS.home, target: CONTAINER_LAYOUT.home, readonly: false },
       { source: PATHS.tmp, target: CONTAINER_LAYOUT.tmp, readonly: false },
       { source: PATHS.runtime, target: CONTAINER_LAYOUT.runtime, readonly: false },
@@ -50,7 +50,11 @@ describe("containerSpec", () => {
 
   it("maps the container layout onto the fixed /dsh paths", () => {
     expect(CONTAINER_LAYOUT.home).toBe("/dsh/home");
+    expect(CONTAINER_LAYOUT.documents).toBe("/dsh/documents");
     expect(CONTAINER_LAYOUT.workspace).toBe("/dsh/documents/deepseek-harness/default-workspace");
+    expect(CONTAINER_LAYOUT.workspace).toBe(
+      `${CONTAINER_LAYOUT.documents}/deepseek-harness/default-workspace`,
+    );
     expect(CONTAINER_LAYOUT.tmp).toBe("/dsh/tmp");
     expect(CONTAINER_LAYOUT.runtime).toBe("/dsh/runtime");
     expect(CONTAINER_PORT).toBe(8080);
@@ -87,6 +91,44 @@ describe("containerSpec", () => {
     expect(spec.containerPort).toBe(45123);
     expect(spec.env.DSH_PORT).toBe("45123");
     expect(spec.env.DSH_HOST).toBe("127.0.0.1");
+  });
+
+  it("appends extra mounts after the four fixed ones", () => {
+    const extra = { source: "/state/native", target: "/dsh/native", readonly: true };
+    const spec = containerSpec({
+      key: "abc123",
+      image: "dsh-playground:1",
+      paths: PATHS,
+      networkMode: "bridge",
+      hostPort: 45123,
+      extraMounts: [extra],
+    });
+
+    expect(spec.mounts).toHaveLength(5);
+    expect(spec.mounts.at(-1)).toEqual(extra);
+  });
+
+  it("merges extra env without letting it override core variables", () => {
+    const spec = containerSpec({
+      key: "abc123",
+      image: "dsh-playground:1",
+      paths: PATHS,
+      networkMode: "bridge",
+      hostPort: 45123,
+      extraEnv: {
+        DEEPSEEK_API_KEY: "secret",
+        DSH_HOME: "/evil",
+        HOME: "/evil",
+        DSH_PORT: "1",
+        DSH_HOST: "0.0.0.0",
+      },
+    });
+
+    expect(spec.env.DEEPSEEK_API_KEY).toBe("secret");
+    expect(spec.env.DSH_HOME).toBe("/dsh/home");
+    expect(spec.env.HOME).toBe("/dsh/home");
+    expect(spec.env.DSH_PORT).toBe("8080");
+    expect(spec.env.DSH_HOST).toBeUndefined();
   });
 });
 
@@ -149,11 +191,30 @@ describe("dockerRunArgs", () => {
     const volumes = args.filter((arg, index) => args[index - 1] === "-v");
 
     expect(volumes).toEqual([
-      `${PATHS.workspace}:${CONTAINER_LAYOUT.workspace}:rw`,
+      `${PATHS.documents}:${CONTAINER_LAYOUT.documents}:rw`,
       `${PATHS.home}:${CONTAINER_LAYOUT.home}:rw`,
       `${PATHS.tmp}:${CONTAINER_LAYOUT.tmp}:rw`,
       `${PATHS.runtime}:${CONTAINER_LAYOUT.runtime}:rw`,
     ]);
+  });
+
+  it("passes extra mounts and the resolved extra env as flags", () => {
+    const spec = containerSpec({
+      key: "abc123",
+      image: "dsh-playground:1",
+      paths: PATHS,
+      networkMode: "bridge",
+      hostPort: 45123,
+      extraMounts: [{ source: "/state/native", target: "/dsh/native", readonly: true }],
+      extraEnv: { DEEPSEEK_API_KEY: "secret" },
+    });
+    const args = dockerRunArgs(spec);
+    const volumes = args.filter((arg, index) => args[index - 1] === "-v");
+    const envs = args.filter((arg, index) => args[index - 1] === "--env");
+
+    expect(volumes).toContain("/state/native:/dsh/native:ro");
+    expect(envs).toContain("DEEPSEEK_API_KEY=secret");
+    expect(envs).toContain("DSH_HOME=/dsh/home");
   });
 
   it("passes every environment entry as an env flag", () => {
@@ -191,7 +252,7 @@ describe("dockerRunArgs", () => {
         ? ["--user", `${process.getuid?.()}:${process.getgid?.()}`]
         : []),
       "-v",
-      `${PATHS.workspace}:${CONTAINER_LAYOUT.workspace}:rw`,
+      `${PATHS.documents}:${CONTAINER_LAYOUT.documents}:rw`,
       "-v",
       `${PATHS.home}:${CONTAINER_LAYOUT.home}:rw`,
       "-v",

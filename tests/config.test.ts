@@ -126,6 +126,86 @@ describe("parsePlaygroundConfig", () => {
     const input = { runtime: { containerCommand: ["docker"] }, targets: { baseline: {} } };
     expect(defineConfig(input)).toBe(input);
   });
+
+  it("rejects a misspelled target field with its path", () => {
+    const error = thrownBy(() =>
+      parsePlaygroundConfig(
+        {
+          runtime: { containerCommand: ["docker"] },
+          targets: { baseline: { profile: { package: ["./plugin.tgz"] } } },
+        },
+        "/repo/playground.config.ts",
+      ),
+    );
+    expect(error).toBeInstanceOf(ConfigError);
+    expect(error.message).toContain("targets.baseline.profile.package");
+  });
+
+  it("rejects an unknown target field with its path", () => {
+    const error = thrownBy(() =>
+      parsePlaygroundConfig(
+        { runtime: { containerCommand: ["docker"] }, targets: { baseline: { workspaceX: {} } } },
+        "/repo/playground.config.ts",
+      ),
+    );
+    expect(error).toBeInstanceOf(ConfigError);
+    expect(error.message).toContain("targets.baseline.workspaceX");
+  });
+
+  it("rejects a non-object patch row", () => {
+    const error = thrownBy(() =>
+      parsePlaygroundConfig(
+        {
+          runtime: { containerCommand: ["docker"] },
+          targets: { baseline: { profile: { patch: [42] } } },
+        },
+        "/repo/playground.config.ts",
+      ),
+    );
+    expect(error).toBeInstanceOf(ConfigError);
+    expect(error.message).toContain("targets.baseline.profile.patch.0");
+  });
+
+  it("accepts the full seed field set on a target", () => {
+    const config = parsePlaygroundConfig(
+      {
+        runtime: { containerCommand: ["docker"] },
+        targets: {
+          baseline: {
+            profile: { packages: ["./plugin.tgz"], patch: [{ id: "llm-deepseek" }] },
+            workspace: {
+              files: { "notes.md": "hello" },
+              assets: { "logo.png": { source: "./logo.png", readonly: true } },
+            },
+            home: { files: { ".env": "DEEPSEEK_API_KEY=secret" } },
+            env: { DEEPSEEK_API_KEY: "${HOST_DEEPSEEK_KEY}" },
+            mounts: [{ source: "./native", target: "/dsh/native" }],
+          },
+        },
+      },
+      "/repo/playground.config.ts",
+    );
+    expect(config.targets.baseline?.home?.files?.[".env"]).toBe("DEEPSEEK_API_KEY=secret");
+    expect(config.targets.baseline?.mounts).toEqual([
+      { source: "./native", target: "/dsh/native" },
+    ]);
+  });
+
+  it("rejects a mount target inside a built-in mount", () => {
+    for (const target of ["/dsh/home", "/dsh/documents", "/dsh/home/nested", "relative"]) {
+      const error = thrownBy(() =>
+        parsePlaygroundConfig(
+          {
+            runtime: { containerCommand: ["docker"] },
+            targets: { baseline: { mounts: [{ source: "./native", target }] } },
+          },
+          "/repo/playground.config.ts",
+        ),
+      );
+      expect(error).toBeInstanceOf(ConfigError);
+      expect(error.message).toContain("target");
+    }
+  });
 });
 
 describe("loadPlaygroundConfig", () => {

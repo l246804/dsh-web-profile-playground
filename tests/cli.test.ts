@@ -1,0 +1,280 @@
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vite-plus/test";
+
+const CLI_PATH = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+
+const tempDirs: string[] = [];
+
+function tempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), "dsh-playground-cli-"));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+interface CliResult {
+  status: number | null;
+  stdout: string;
+  stderr: string;
+}
+
+function runCli(cwd: string, env: NodeJS.ProcessEnv, args: string[]): Promise<CliResult> {
+  return new Promise((resolvePromise) => {
+    const child = spawn(process.execPath, [CLI_PATH, ...args], {
+      cwd,
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => {
+      stdout += chunk;
+    });
+    child.stderr.on("data", (chunk: string) => {
+      stderr += chunk;
+    });
+    child.on("close", (code) => resolvePromise({ status: code, stdout, stderr }));
+  });
+}
+
+function oneJson(stdout: string): Record<string, unknown> {
+  const lines = stdout.trimEnd().split("\n");
+  expect(lines).toHaveLength(1);
+  return JSON.parse(lines[0] ?? "") as Record<string, unknown>;
+}
+
+function writeExecutable(file: string, content: string): void {
+  writeFileSync(file, content, { mode: 0o755 });
+}
+
+function writeFakeBinaries(dir: string): string {
+  const bin = join(dir, "bin");
+  mkdirSync(bin, { recursive: true });
+  writeExecutable(
+    join(bin, "docker"),
+    `#!/usr/bin/env node
+const args = process.argv.slice(2);
+if (args[0] === "--version") { console.log("Docker version 99.0.0"); process.exit(0); }
+if (args[0] === "image" && args[1] === "inspect") process.exit(0);
+if (args[0] === "run") {
+  const at = args.indexOf("--entrypoint");
+  const ep = at >= 0 ? args[at + 1] : undefined;
+  if (ep === "pnpm" || ep === "dsh") { console.log(ep === "pnpm" ? "10.28.0" : "0.4.0"); process.exit(0); }
+  if (ep === "sh") {
+    const cmdIdx = args.indexOf("-c");
+    let script = args[cmdIdx + 1];
+    let home = "";
+    for (let i = 0; i < args.length; i++) {
+      if (args[i] === "-v" && args[i + 1].endsWith(":/dsh/home:rw")) home = args[i + 1].split(":")[0];
+    }
+    if (!home) { console.error("missing home mount"); process.exit(3); }
+    try {
+      script = script.replaceAll("dsh plugin", ${JSON.stringify(join(bin, "dsh"))} + " plugin");
+      require("node:child_process").execSync(script, {
+        shell: "/bin/sh",
+        env: { ...process.env, DSH_HOME: home },
+        stdio: "pipe",
+      });
+      process.exit(0);
+    } catch (e) {
+      console.error(String(e.stdout || "") + String(e.stderr || ""));
+      process.exit(1);
+    }
+  }
+  console.log("fake-container-id");
+  process.exit(0);
+}
+if (args[0] === "logs") { console.log("noise"); console.log("dsh web: http://10.0.0.5:8080/?token=abc"); process.exit(0); }
+if (args[0] === "inspect") { console.log("true"); process.exit(0); }
+process.exit(0);
+`,
+  );
+  writeExecutable(
+    join(bin, "dsh"),
+    `#!/usr/bin/env node
+const fs = require("node:fs");
+const path = require("node:path");
+const args = process.argv.slice(2);
+if (args[0] === "--version") { console.log("0.4.0"); process.exit(0); }
+if (args[0] === "plugin" && args.includes("install")) {
+  const target = path.join(process.env.DSH_HOME, "profiles", "web");
+  fs.mkdirSync(target, { recursive: true });
+  fs.writeFileSync(path.join(target, "cordis.patch.yml"), "# template\\n[]\\n");
+}
+process.exit(0);
+`,
+  );
+  return bin;
+}
+
+describe("cli --json contract end to end", () => {
+  it("runs doctor, list, prepare, reset and stop with one-line JSON and exit codes", async () => {
+    const dir = tempDir();
+    const bin = writeFakeBinaries(dir);
+    writeFileSync(
+      join(dir, "playground.config.mjs"),
+      `export default {
+  runtime: { containerCommand: ["docker"], stateDir: "state" },
+  targets: { baseline: {} },
+  scenarios: ["scenarios/*.mjs"],
+};\n`,
+    );
+    mkdirSync(join(dir, "scenarios"), { recursive: true });
+    writeFileSync(
+      join(dir, "scenarios", "demo.mjs"),
+      `export default { id: "demo", steps: [{ text: "open" }], rubric: "works" };\n`,
+    );
+
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      PATH: `${bin}:${process.env.PATH ?? ""}`,
+    };
+
+    const doctor = await runCli(dir, env, ["doctor", "--json"]);
+    expect(doctor.status).toBe(0);
+    const doctorJson = oneJson(doctor.stdout);
+    expect(doctorJson.ok).toBe(true);
+    expect(doctorJson.command).toBe("doctor");
+    const doctorData = doctorJson.data as {
+      checks: Array<{ name: string; ok: boolean }>;
+      skillPath: string;
+    };
+    expect(doctorData.checks.every((check) => check.ok)).toBe(true);
+    expect(existsSync(doctorData.skillPath)).toBe(true);
+
+    const list = await runCli(dir, env, ["list", "--json"]);
+    expect(list.status).toBe(0);
+    const listJson = oneJson(list.stdout);
+    expect(listJson.ok).toBe(true);
+    const listData = listJson.data as {
+      scenarios: Array<{ id: string }>;
+      workers: unknown[];
+      skillPath: string;
+    };
+    expect(listData.scenarios.map((scenario) => scenario.id)).toEqual(["demo"]);
+    expect(listData.workers).toEqual([]);
+    expect(listData.skillPath).toBe(doctorData.skillPath);
+
+    const server = createServer((_request, response) => {
+      response.statusCode = 303;
+      response.setHeader("location", "/");
+      response.end();
+    });
+    await new Promise<void>((resolvePromise) => server.listen(0, "127.0.0.1", resolvePromise));
+    const address = server.address();
+    const port = typeof address === "object" && address !== null ? address.port : 0;
+    try {
+      const prepare = await runCli(dir, env, [
+        "prepare",
+        "--target",
+        "baseline",
+        "--port",
+        String(port),
+        "--json",
+      ]);
+      expect(prepare.status).toBe(0);
+      const prepareJson = oneJson(prepare.stdout);
+      expect(prepareJson.ok).toBe(true);
+      const data = prepareJson.data as {
+        key: string;
+        url: string;
+        home: string;
+        workspace: string;
+        documents: string;
+        stateFile: string;
+        scenarioFile: string | null;
+        skillPath: string;
+        archiveDir?: string;
+      };
+      expect(data.url).toBe(`http://127.0.0.1:${port}/?token=abc`);
+      expect(existsSync(data.home)).toBe(true);
+      expect(existsSync(data.workspace)).toBe(true);
+      expect(existsSync(data.documents)).toBe(true);
+      expect(existsSync(data.stateFile)).toBe(true);
+      expect(data.scenarioFile).toBeNull();
+      expect(existsSync(data.skillPath)).toBe(true);
+      expect(data.archiveDir).toBeUndefined();
+
+      const repeat = await runCli(dir, env, [
+        "prepare",
+        "--target",
+        "baseline",
+        "--port",
+        String(port),
+        "--json",
+      ]);
+      expect(repeat.status).toBe(1);
+      const repeatJson = oneJson(repeat.stdout);
+      expect(repeatJson.ok).toBe(false);
+      expect(repeatJson.command).toBe("prepare");
+      expect((repeatJson.error as { code: string }).code).toBe("USAGE");
+
+      writeFileSync(join(data.home, "sessions.json"), "old session");
+      const reset = await runCli(dir, env, [
+        "prepare",
+        "--target",
+        "baseline",
+        "--port",
+        String(port),
+        "--reset",
+        "--json",
+      ]);
+      expect(reset.status).toBe(0);
+      const resetData = (oneJson(reset.stdout).data ?? {}) as { archiveDir?: string; home: string };
+      expect(resetData.archiveDir).toBeDefined();
+      expect(readFileSync(join(resetData.archiveDir ?? "", "home", "sessions.json"), "utf8")).toBe(
+        "old session",
+      );
+      expect(existsSync(join(resetData.home, "sessions.json"))).toBe(false);
+
+      const stop = await runCli(dir, env, ["stop", "--target", "baseline", "--json"]);
+      expect(stop.status).toBe(0);
+      const stopJson = oneJson(stop.stdout);
+      expect(stopJson.ok).toBe(true);
+      const stopped = (stopJson.data as { stopped: Array<{ status: string }> }).stopped;
+      expect(stopped[0]?.status).toBe("stopped");
+      const stopAgain = await runCli(dir, env, ["stop", "--target", "baseline", "--json"]);
+      expect(stopAgain.status).toBe(0);
+
+      const badPort = await runCli(dir, env, [
+        "prepare",
+        "--target",
+        "baseline",
+        "--port",
+        "0",
+        "--json",
+      ]);
+      expect(badPort.status).toBe(1);
+      expect((oneJson(badPort.stdout).error as { code: string }).code).toBe("USAGE");
+    } finally {
+      await new Promise<void>((resolvePromise) => server.close(() => resolvePromise()));
+    }
+
+    writeFileSync(
+      join(dir, "bad.config.mjs"),
+      `export default { runtime: { containerCommand: ["dsh-playground-missing-command"] }, targets: {} };\n`,
+    );
+    const badDoctor = await runCli(dir, env, [
+      "doctor",
+      "--json",
+      "--config",
+      join(dir, "bad.config.mjs"),
+    ]);
+    expect(badDoctor.status).toBe(2);
+    const badJson = oneJson(badDoctor.stdout);
+    expect(badJson.ok).toBe(false);
+    expect(badJson.command).toBe("doctor");
+    expect((badJson.error as { code: string }).code).toBe("ENVIRONMENT");
+    expect(Array.isArray((badJson.data as { checks: unknown[] }).checks)).toBe(true);
+  }, 30_000);
+});

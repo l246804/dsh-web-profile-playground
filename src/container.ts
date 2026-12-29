@@ -4,10 +4,12 @@ import { spawnSync } from "node:child_process";
 export const CONTAINER_PORT = 8080;
 
 /** The only paths a worker container ever sees. Host paths never leak in. */
+const CONTAINER_DOCUMENTS = "/dsh/documents";
 export const CONTAINER_LAYOUT = {
   home: "/dsh/home",
+  documents: CONTAINER_DOCUMENTS,
   // DSH creates its first workspace under the configured Documents directory.
-  workspace: "/dsh/documents/deepseek-harness/default-workspace",
+  workspace: `${CONTAINER_DOCUMENTS}/deepseek-harness/default-workspace`,
   tmp: "/dsh/tmp",
   runtime: "/dsh/runtime",
 } as const;
@@ -32,10 +34,10 @@ export interface ContainerSpec {
   containerPort: number;
 }
 
-/** The four host directories of one worker, the only sources a container may mount. */
+/** The built-in host directories of one worker, always mounted at CONTAINER_LAYOUT paths. */
 export interface ContainerPaths {
   home: string;
-  workspace: string;
+  documents: string;
   tmp: string;
   runtime: string;
 }
@@ -47,6 +49,10 @@ export interface ContainerSpecInput {
   paths: ContainerPaths;
   networkMode: NetworkMode;
   hostPort: number;
+  /** Extra read-only mounts, e.g. a native resource tree seeded by `mounts`. */
+  extraMounts?: ContainerMount[];
+  /** Extra environment variables; core variables always win over these. */
+  extraEnv?: Record<string, string>;
 }
 
 /** The container name of a worker. One derivation, used by the spec and by the worker state. */
@@ -65,20 +71,40 @@ function containerUser(): string | null {
 }
 
 /**
- * Everything the agent may reach is an explicit mount under /dsh: the workspace, the
- * worker home and the two runtime temp dirs. The repository, the host home and every
- * other worker's files stay on the host.
+ * Everything the agent may reach is an explicit mount under /dsh: documents (holding the
+ * default workspace), the worker home, the two temp dirs and any explicit extraMounts.
+ * The repository, the host home and every other worker's files stay on the host.
  */
 export function containerSpec(input: ContainerSpecInput): ContainerSpec {
   const { paths, image, hostPort, networkMode } = input;
   // Host networking shares the host port space, so the container binds the host port.
   const containerPort = networkMode === "host" ? hostPort : CONTAINER_PORT;
   const mounts: ContainerMount[] = [
-    { source: paths.workspace, target: CONTAINER_LAYOUT.workspace, readonly: false },
+    { source: paths.documents, target: CONTAINER_LAYOUT.documents, readonly: false },
     { source: paths.home, target: CONTAINER_LAYOUT.home, readonly: false },
     { source: paths.tmp, target: CONTAINER_LAYOUT.tmp, readonly: false },
     { source: paths.runtime, target: CONTAINER_LAYOUT.runtime, readonly: false },
+    ...(input.extraMounts ?? []),
   ];
+  const coreEnv: Record<string, string> = {
+    DSH_HOME: CONTAINER_LAYOUT.home,
+    HOME: CONTAINER_LAYOUT.home,
+    XDG_RUNTIME_DIR: CONTAINER_LAYOUT.runtime,
+    TMPDIR: CONTAINER_LAYOUT.tmp,
+    DSH_PORT: String(containerPort),
+    ...(networkMode === "host" ? { DSH_HOST: "127.0.0.1" } : {}),
+  };
+  const coreEnvNames = new Set([
+    "DSH_HOME",
+    "HOME",
+    "XDG_RUNTIME_DIR",
+    "TMPDIR",
+    "DSH_PORT",
+    "DSH_HOST",
+  ]);
+  const extraEnv = Object.fromEntries(
+    Object.entries(input.extraEnv ?? {}).filter(([key]) => !coreEnvNames.has(key)),
+  );
   return {
     name: containerName(input.key),
     image,
@@ -87,12 +113,8 @@ export function containerSpec(input: ContainerSpecInput): ContainerSpec {
     workdir: CONTAINER_LAYOUT.workspace,
     mounts,
     env: {
-      DSH_HOME: CONTAINER_LAYOUT.home,
-      HOME: CONTAINER_LAYOUT.home,
-      XDG_RUNTIME_DIR: CONTAINER_LAYOUT.runtime,
-      TMPDIR: CONTAINER_LAYOUT.tmp,
-      DSH_PORT: String(containerPort),
-      ...(networkMode === "host" ? { DSH_HOST: "127.0.0.1" } : {}),
+      ...extraEnv,
+      ...coreEnv,
     },
     networkMode,
     hostPort,

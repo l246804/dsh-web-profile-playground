@@ -1,12 +1,23 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { createServer } from "node:http";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { parsePlaygroundConfig } from "../src/config.ts";
-import { findDshUrl, normalizeDshUrl, seedWorkspace } from "../src/prepare.ts";
+import {
+  archiveWorkerDir,
+  findDshUrl,
+  normalizeDshUrl,
+  prepareWorker,
+  seedProfile,
+  seedWorkspace,
+  stopWorker,
+  waitForHttpReady,
+} from "../src/prepare.ts";
 import { parseScenario } from "../src/scenario.ts";
-import { startWorker, workerPaths } from "../src/worker.ts";
+import { mergeSeeds } from "../src/seed.ts";
+import { readWorkerState, startWorker, workerPaths } from "../src/worker.ts";
 
 const tempDirs: string[] = [];
 
@@ -19,6 +30,77 @@ function tempDir(): string {
 afterEach(() => {
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
+
+function writeExecutable(file: string, content: string): string {
+  writeFileSync(file, content, { mode: 0o755 });
+  return file;
+}
+
+function writeFakeDsh(dir: string, logFile: string): string {
+  const script = `#!/usr/bin/env node
+const fs = require("node:fs");
+const path = require("node:path");
+const args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify(args) + "\\n");
+if (args[0] === "--version") { console.log("0.4.0"); process.exit(0); }
+if (args[0] === "plugin") {
+  if (args.includes("install")) {
+    const target = path.join(process.env.DSH_HOME, "profiles", "web");
+    fs.mkdirSync(target, { recursive: true });
+    fs.writeFileSync(path.join(target, "cordis.patch.yml"), "# template\\n[]\\n");
+  }
+  process.exit(0);
+}
+process.exit(0);
+`;
+  return writeExecutable(join(dir, "dsh"), script);
+}
+
+export function fakeDockerScript(): string {
+  return `#!/usr/bin/env node
+const { execSync } = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
+const args = process.argv.slice(2);
+if (args[0] === "--version") { console.log("Docker version 99.0.0"); process.exit(0); }
+if (args[0] === "image" && args[1] === "inspect") process.exit(0);
+if (args[0] === "run") {
+  const at = args.indexOf("--entrypoint");
+  const ep = at >= 0 ? args[at + 1] : undefined;
+  if (ep === "pnpm" || ep === "dsh") {
+    console.log(ep === "pnpm" ? "10.28.0" : "0.4.0");
+    process.exit(0);
+  }
+  if (ep === "sh") {
+    const cmdIdx = args.indexOf("-c");
+    let script = args[cmdIdx + 1];
+    let home = "";
+    for (let i = 0; i < args.length; i++) {
+      if (args[i] === "-v" && args[i + 1].endsWith(":/dsh/home:rw")) home = args[i + 1].split(":")[0];
+    }
+    if (!home) { console.error("missing home mount"); process.exit(3); }
+    if (process.env.DSH_BIN) script = script.replaceAll("dsh plugin", process.env.DSH_BIN + " plugin");
+    const env = { ...process.env, DSH_HOME: home };
+    try {
+      execSync(script, { shell: "/bin/sh", env, stdio: "pipe" });
+      process.exit(0);
+    } catch (e) {
+      console.error(String(e.stdout || "") + String(e.stderr || ""));
+      process.exit(1);
+    }
+  }
+  console.log("fake-container-id");
+  process.exit(0);
+}
+if (args[0] === "logs") { console.log("noise"); console.log("dsh web: http://10.0.0.5:8080/?token=abc"); process.exit(0); }
+if (args[0] === "inspect") { console.log("true"); process.exit(0); }
+process.exit(0);
+`;
+}
+
+function writeFakeDocker(dir: string): string {
+  return writeExecutable(join(dir, "fake-docker"), fakeDockerScript());
+}
 
 describe("seedWorkspace", () => {
   it("writes inline files and asset copies into the worker workspace and home", () => {
@@ -48,11 +130,55 @@ describe("seedWorkspace", () => {
     const paths = workerPaths(config.runtime.stateDir, "abc123");
     startWorker(paths, { target: "baseline", scenarioId: "s1" });
 
-    seedWorkspace(config, scenario, paths);
+    seedWorkspace(config, mergeSeeds(config.targets.baseline, scenario), paths);
 
     expect(readFileSync(join(paths.workspace, "notes/a.txt"), "utf8")).toBe("hello");
     expect(readFileSync(join(paths.workspace, "asset.txt"), "utf8")).toBe("from disk");
     expect(readFileSync(join(paths.home, "home-asset/note.txt"), "utf8")).toBe("home text");
+  });
+
+  it("seeds target workspace and home files even without a scenario", () => {
+    const dir = tempDir();
+    const config = parsePlaygroundConfig(
+      {
+        runtime: { containerCommand: ["docker"] },
+        targets: {
+          baseline: {
+            workspace: { files: { "target.md": "from target" } },
+            home: { files: { ".env": "DEEPSEEK_API_KEY=secret" } },
+          },
+        },
+      },
+      join(dir, "playground.config.ts"),
+    );
+    const paths = workerPaths(config.runtime.stateDir, "abc123");
+    startWorker(paths, { target: "baseline", scenarioId: null });
+
+    seedWorkspace(config, mergeSeeds(config.targets.baseline), paths);
+
+    expect(readFileSync(join(paths.workspace, "target.md"), "utf8")).toBe("from target");
+    expect(readFileSync(join(paths.home, ".env"), "utf8")).toBe("DEEPSEEK_API_KEY=secret");
+  });
+
+  it("copies a directory asset recursively", () => {
+    const dir = tempDir();
+    mkdirSync(join(dir, "tree", "nested"), { recursive: true });
+    writeFileSync(join(dir, "tree", "nested", "a.txt"), "tree text");
+    const config = parsePlaygroundConfig(
+      {
+        runtime: { containerCommand: ["docker"] },
+        targets: { baseline: { workspace: { assets: { tree: "tree" } } } },
+      },
+      join(dir, "playground.config.ts"),
+    );
+    const paths = workerPaths(config.runtime.stateDir, "abc123");
+    startWorker(paths, { target: "baseline", scenarioId: null });
+
+    seedWorkspace(config, mergeSeeds(config.targets.baseline), paths);
+
+    expect(readFileSync(join(paths.workspace, "tree", "nested", "a.txt"), "utf8")).toBe(
+      "tree text",
+    );
   });
 
   it("rejects a path that escapes the workspace root", () => {
@@ -73,8 +199,122 @@ describe("seedWorkspace", () => {
     const paths = workerPaths(config.runtime.stateDir, "abc123");
     startWorker(paths, { target: "baseline", scenarioId: "s1" });
 
-    expect(() => seedWorkspace(config, scenario, paths)).toThrow(/escapes/);
+    expect(() =>
+      seedWorkspace(config, mergeSeeds(config.targets.baseline, scenario), paths),
+    ).toThrow(/escapes/);
     expect(existsSync(join(dir, "escape"))).toBe(false);
+  });
+});
+
+describe("seedProfile", () => {
+  it("installs tarballs and writes the profile and home patch layers", () => {
+    const dir = tempDir();
+    writeFileSync(join(dir, "plugin.tgz"), "fake tarball");
+    const logFile = join(dir, "dsh-calls.log");
+    const fakeDsh = writeFakeDsh(dir, logFile);
+    const fakeDocker = writeFakeDocker(dir);
+    const config = parsePlaygroundConfig(
+      {
+        runtime: { containerCommand: [fakeDocker] },
+        targets: {
+          baseline: {
+            profile: {
+              packages: ["./plugin.tgz"],
+              patch: [
+                { id: "workspace-controller", config: { documentsDirectory: "/custom" } },
+                { id: "agent-default-model", config: { model: "x" } },
+              ],
+            },
+            home: { files: { ".env": "DEEPSEEK_API_KEY=secret" } },
+          },
+        },
+      },
+      join(dir, "playground.config.ts"),
+    );
+    const paths = workerPaths(config.runtime.stateDir, "abc123");
+    startWorker(paths, { target: "baseline", scenarioId: null });
+    const previous = process.env.DSH_BIN;
+    process.env.DSH_BIN = fakeDsh;
+    try {
+      seedProfile(config, mergeSeeds(config.targets.baseline), paths);
+    } finally {
+      if (previous === undefined) delete process.env.DSH_BIN;
+      else process.env.DSH_BIN = previous;
+    }
+
+    const homePatch = JSON.parse(readFileSync(join(paths.home, "cordis.patch.yml"), "utf8"));
+    expect(homePatch.map((row: { id: string }) => row.id)).toEqual(["hmr", "client-hmr"]);
+
+    const profilePatch = JSON.parse(
+      readFileSync(join(paths.home, "profiles", "web", "cordis.patch.yml"), "utf8"),
+    );
+    expect(profilePatch).toEqual([
+      { id: "workspace-controller", config: { documentsDirectory: "/custom" } },
+      { id: "agent-default-model", config: { model: "x" } },
+    ]);
+
+    const calls = readFileSync(logFile, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as string[]);
+    expect(calls.some((args) => args.includes("install"))).toBe(true);
+    expect(
+      calls.some(
+        (args) =>
+          args.includes("add") &&
+          args.some((arg) => arg.startsWith("/dsh/home/.playground-packages/")),
+      ),
+    ).toBe(true);
+  });
+
+  it("keeps every isolation row in the home layer when the user does not override it", () => {
+    const dir = tempDir();
+    const logFile = join(dir, "dsh-calls.log");
+    const fakeDsh = writeFakeDsh(dir, logFile);
+    const fakeDocker = writeFakeDocker(dir);
+    const config = parsePlaygroundConfig(
+      { runtime: { containerCommand: [fakeDocker] }, targets: { baseline: {} } },
+      join(dir, "playground.config.ts"),
+    );
+    const paths = workerPaths(config.runtime.stateDir, "abc123");
+    startWorker(paths, { target: "baseline", scenarioId: null });
+    const previous = process.env.DSH_BIN;
+    process.env.DSH_BIN = fakeDsh;
+    try {
+      seedProfile(config, mergeSeeds(config.targets.baseline), paths);
+    } finally {
+      if (previous === undefined) delete process.env.DSH_BIN;
+      else process.env.DSH_BIN = previous;
+    }
+
+    const homePatch = JSON.parse(readFileSync(join(paths.home, "cordis.patch.yml"), "utf8"));
+    expect(homePatch.map((row: { id: string }) => row.id)).toEqual([
+      "hmr",
+      "client-hmr",
+      "workspace-controller",
+    ]);
+  });
+});
+
+describe("archiveWorkerDir", () => {
+  it("moves the old worker directory under archive and keeps its evidence", () => {
+    const stateDir = tempDir();
+    const paths = workerPaths(stateDir, "abc123");
+    startWorker(paths, { target: "baseline", scenarioId: null });
+    writeFileSync(join(paths.home, "evidence.txt"), "old evidence");
+
+    const archived = archiveWorkerDir(stateDir, "abc123", paths);
+
+    expect(archived).not.toBeNull();
+    expect(archived).toContain(join(stateDir, "archive"));
+    expect(readFileSync(join(archived ?? "", "home", "evidence.txt"), "utf8")).toBe("old evidence");
+    expect(existsSync(paths.root)).toBe(false);
+    expect(readWorkerState(paths)).toBeNull();
+  });
+
+  it("returns null when the worker directory does not exist", () => {
+    const stateDir = tempDir();
+    expect(archiveWorkerDir(stateDir, "abc123", workerPaths(stateDir, "abc123"))).toBeNull();
   });
 });
 
@@ -90,5 +330,97 @@ describe("dsh URL helpers", () => {
     expect(normalizeDshUrl("http://10.0.0.5:8080/?token=abc", 45123)).toBe(
       "http://127.0.0.1:45123/?token=abc",
     );
+  });
+});
+
+describe("waitForHttpReady", () => {
+  it("accepts any HTTP response, including a redirect", async () => {
+    const server = createServer((_request, response) => {
+      response.statusCode = 303;
+      response.setHeader("location", "/");
+      response.end();
+    });
+    await new Promise<void>((resolvePromise) => server.listen(0, "127.0.0.1", resolvePromise));
+    const address = server.address();
+    const port = typeof address === "object" && address !== null ? address.port : 0;
+    try {
+      expect(await waitForHttpReady(`http://127.0.0.1:${port}/`, 2000)).toBe(true);
+    } finally {
+      await new Promise<void>((resolvePromise) => server.close(() => resolvePromise()));
+    }
+  });
+
+  it("returns false when the timeout runs out", async () => {
+    const fetchImpl = (async () => {
+      throw new Error("connection refused");
+    }) as unknown as typeof fetch;
+    expect(await waitForHttpReady("http://127.0.0.1:1/", 60, fetchImpl)).toBe(false);
+  });
+});
+
+describe("prepareWorker with a fake container command", () => {
+  it("waits for an HTTP response, records the URL, and archives on reset", async () => {
+    const dir = tempDir();
+    const fakeDocker = writeFakeDocker(dir);
+    const fakeDsh = writeFakeDsh(dir, join(dir, "dsh-calls.log"));
+    writeFileSync(join(dir, "playground.config.mjs"), "export default {};\n");
+    const config = parsePlaygroundConfig(
+      {
+        runtime: { containerCommand: [fakeDocker], stateDir: "state" },
+        targets: { baseline: {} },
+      },
+      join(dir, "playground.config.ts"),
+    );
+    const server = createServer((_request, response) => {
+      response.statusCode = 200;
+      response.end("ok");
+    });
+    await new Promise<void>((resolvePromise) => server.listen(0, "127.0.0.1", resolvePromise));
+    const address = server.address();
+    const port = typeof address === "object" && address !== null ? address.port : 0;
+    const previousPath = process.env.PATH;
+    const previousDshBin = process.env.DSH_BIN;
+    process.env.PATH = `${dir}:${previousPath ?? ""}`;
+    process.env.DSH_BIN = fakeDsh;
+    try {
+      const first = await prepareWorker({
+        config,
+        target: "baseline",
+        hostPort: port,
+        timeoutMs: 5000,
+      });
+
+      expect(first.state.status).toBe("running");
+      expect(first.url).toBe(`http://127.0.0.1:${port}/?token=abc`);
+      expect(readWorkerState(first.paths)?.url).toBe(first.url);
+      await expect(
+        prepareWorker({ config, target: "baseline", hostPort: port, timeoutMs: 5000 }),
+      ).rejects.toThrow(/--reset/);
+
+      writeFileSync(join(first.paths.home, "sessions.json"), "old session");
+      const reset = await prepareWorker({
+        config,
+        target: "baseline",
+        hostPort: port,
+        timeoutMs: 5000,
+        reset: true,
+      });
+
+      expect(reset.archiveDir).toBeDefined();
+      expect(readFileSync(join(reset.archiveDir ?? "", "home", "sessions.json"), "utf8")).toBe(
+        "old session",
+      );
+      expect(existsSync(join(reset.paths.home, "sessions.json"))).toBe(false);
+      expect(reset.state.status).toBe("running");
+
+      const stopped = stopWorker(config, reset.state.key);
+      expect(stopped.status).toBe("stopped");
+      expect(stopWorker(config, reset.state.key).status).toBe("stopped");
+    } finally {
+      process.env.PATH = previousPath;
+      if (previousDshBin === undefined) delete process.env.DSH_BIN;
+      else process.env.DSH_BIN = previousDshBin;
+      await new Promise<void>((resolvePromise) => server.close(() => resolvePromise()));
+    }
   });
 });

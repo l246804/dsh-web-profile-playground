@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 
 import { runCommand } from "./container.ts";
+import { EnvironmentError } from "./errors.ts";
 
 export const IMAGE_REPOSITORY = "dsh-playground";
 
@@ -19,7 +20,7 @@ export function imageTag(version: string, arch = hostArch()): string {
 export function dshVersion(command = "dsh"): string {
   const result = runCommand([command, "--version"], 15_000);
   if (result.status !== 0 || result.stdout.trim() === "") {
-    throw new Error(
+    throw new EnvironmentError(
       `cannot read the dsh version with ${command}: ${result.stderr || result.stdout}`,
     );
   }
@@ -43,6 +44,16 @@ export function imageVersion(containerCommand: string[], tag: string): string | 
   return result.stdout.trim().split(/\r?\n/)[0] ?? null;
 }
 
+export function imagePnpmVersion(containerCommand: string[], tag: string): string | null {
+  const result = runCommand(
+    [...containerCommand, "run", "--rm", "--entrypoint", "pnpm", tag, "--version"],
+    30_000,
+  );
+  if (result.status !== 0) return null;
+  const version = result.stdout.trim().split(/\r?\n/)[0] ?? "";
+  return version === "" ? null : version;
+}
+
 export function imageProblems(containerCommand: string[], version = dshVersion()): string[] {
   const tag = imageTag(version);
   if (!imageExists(containerCommand, tag)) {
@@ -53,6 +64,9 @@ export function imageProblems(containerCommand: string[], version = dshVersion()
     return [
       `playground image ${tag} runs dsh ${actual ?? "unknown"}, host runs ${version}; run dsh-playground image build`,
     ];
+  }
+  if (imagePnpmVersion(containerCommand, tag) === null) {
+    return [`playground image ${tag} has no usable pnpm; run dsh-playground image build`];
   }
   return [];
 }
@@ -72,7 +86,7 @@ export function buildImage(containerCommand: string[], version = dshVersion()): 
     600_000,
   );
   if (result.status !== 0) {
-    throw new Error(
+    throw new EnvironmentError(
       `image build failed with status ${result.status}: ${result.stderr || result.stdout}`,
     );
   }

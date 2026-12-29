@@ -13,15 +13,78 @@ DSH Web UI.
 1. `dsh-playground doctor --json` checks the environment. If it reports a missing image,
    run `dsh-playground image build`.
 2. `dsh-playground prepare --scenario <id> --target <name> --json` starts a worker and
-   returns `url`, `home`, `workspace`, `stateFile`, and `scenarioFile`.
+   returns `key`, `url`, `home`, `workspace`, `documents`, `stateFile`, `scenarioFile`,
+   `skillPath`, and `archiveDir` when this run archived an old worker.
 3. `dsh-playground prepare --target <name> --json` is a manual preview. It has no
    scenario and no screenshot requirement.
 4. `dsh-playground stop --target <name> --scenario <id>` stops a scenario worker; add
    `--scenario` whenever `prepare` used `--scenario`. `stop --target <name>` stops a
-   manual preview. Stop keeps its files.
-   Only `prepare --reset` deletes them.
+   manual preview. `stop --all` stops every worker. Stopping is idempotent and keeps its
+   files.
+5. `dsh-playground list --json` returns the known scenarios (`id`, `file`, `targets`),
+   the workers (`state` fields plus `paths`) and `skillPath`.
+6. `prepare --port <n>` picks the host port (1-65535); omit it to pick a free port.
+7. `prepare --reset` rebuilds an existing worker: the old directory is moved to
+   `<stateDir>/archive/<key>-<timestamp>/` (reported as `archiveDir`) rather than
+   deleted, then a clean worker directory is created.
 
-`list --json` returns the known scenarios and workers.
+Every command accepts `--json`. stdout is exactly one JSON object: success
+`{ "ok": true, "command": "<name>", "data": ... }`; failure
+`{ "ok": false, "command": "<name>", "error": { "code": "<CODE>", "message": "..." } }`.
+A failed `doctor` also carries `data: { checks, skillPath }`, and its code is
+`ENVIRONMENT`. Exit codes: 0 success, 1 config or usage error (`CONFIG`, `USAGE`),
+2 environment or container failure (`ENVIRONMENT`, `START_FAILED`). `skillPath` is the
+absolute path of this file.
+
+## Seeding a worker
+
+A target in the config and a scenario export share the same seed fields. The target
+seed is applied first and the scenario seed adds to it; the same destination path or
+env key in both is an error.
+
+- `profile.packages`: tarball paths relative to the config directory. Core stages a
+  copy in `<home>/.playground-packages/` and installs it into the web profile with
+  `dsh plugin --profile web add` inside a one-shot container of the worker image, so
+  the pnpm store and tarball paths recorded in the profile are valid inside the worker.
+- `profile.patch`: loader patch rows with an `id` (plus any loader overrides such as
+  `name`/`disabled`/`config`/`group`/`inject`/`intercept`) or an `insert: [...]` list.
+  They are merged into the profile layer, `<home>/profiles/web/cordis.patch.yml`.
+  The playground always writes the isolation baseline (`hmr` and `client-hmr` disabled,
+  `workspace-controller` documents directory `/dsh/documents`) to the home layer; a
+  row in `profile.patch` with the same id overrides it.
+- `workspace.files`: path -> content, written under the worker workspace.
+- `workspace.assets`: path -> source path, or `{ source, root?: "workspace" | "home", readonly? }`;
+  copies a file or a directory relative to the config directory.
+- `home.files`: path -> content, written under `$DSH_HOME` (for example `.env`,
+  `pstack/settings.json`, `pstack/models.json`).
+- `home.assets`: same forms as `workspace.assets`, default root `"home"`.
+- `env`: environment variables passed to the worker container. Values may reference a
+  host variable as `"${VAR}"`; it is resolved at prepare time and a missing host
+  variable is an error naming it.
+- `mounts`: extra read-only mounts `{ source, target, readonly? }`. `source` is
+  relative to the config directory, `target` must be a new top-level directory under
+  `/dsh` such as `/dsh/native` (not a path inside `/dsh/home`, `/dsh/documents` and the
+  other built-in mounts). `readonly` defaults to true.
+
+Credentials: `home.files: { ".env": "DEEPSEEK_API_KEY=..." }` writes `$DSH_HOME/.env`
+and `env: { DEEPSEEK_API_KEY: "..." }` (or `"${MY_KEY}"`) sets the container
+environment; both work as the DSH credential fallback. Never put bootstrap-only
+variables such as `DSH_HOME`, `DSH_PORT`, `HOME`, `XDG_RUNTIME_DIR` or `TMPDIR` in
+`$DSH_HOME/.env` (for example through `home.files`): DSH refuses to start, and `env`
+cannot override the playground's core variables anyway.
+
+Networking: in the default `bridge` network mode the container's `127.0.0.1` and
+`localhost` mean the container itself. If a model gateway or local service listens on a
+host port (for example `http://127.0.0.1:8317/v1`), write the provider `baseURL` in the
+`profile.patch` row (for example an `llm-pi-ai` provider) as
+`http://host.docker.internal:<port>/...`; the playground adds
+`--add-host host.docker.internal:host-gateway` in bridge mode. With
+`networkMode: "host"`, `127.0.0.1` works directly.
+
+The worker image includes `pnpm` (via an offline corepack cache) and `git`, so a
+plugin can be installed from the page at runtime. A tarball installed at runtime is
+only kept while it lives in the worker home: with `--reset` the old home is archived
+and a fresh one is created, so a tarball that only existed under `/tmp` (tmpfs) is gone.
 
 ## Driving the scenario
 
@@ -38,7 +101,13 @@ and `overflow: visible`. Wait for paint, take the page screenshot, then restore 
 original styles. A normal viewport screenshot is not enough.
 
 Session files are already in the worker home after the run. Read them there; the
-playground does not parse them.
+playground does not parse them. DSH stores them under
+`<home>/sessions/<encoded-cwd>/<session-id>/session.v4.jsonl.zstd` (zstd-compressed
+JSONL, decompression built into `node:zlib.zstdDecompressSync`).
+
+When setting a `reasoningEffort` on `agent-default-model`, check the model's entry
+in `llm-deepseek` / `llm-pi-ai`: a custom `pi-ai` model without `reasoning: true`
+rejects `reasoningEffort` with `UNSUPPORTED_REASONING_EFFORT` when a session runs.
 
 ## Boundaries
 

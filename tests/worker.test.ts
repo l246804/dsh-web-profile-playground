@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
@@ -10,7 +10,6 @@ import {
   markRunning,
   markStopped,
   readWorkerState,
-  removeWorkerDir,
   startWorker,
   workerKey,
   workerPaths,
@@ -66,7 +65,10 @@ describe("workerPaths", () => {
     expect(paths.stateFile).toBe(join(stateDir, "abc123", "state.json"));
     expect(paths.logFile).toBe(join(stateDir, "abc123", "web.log"));
     expect(paths.home).toBe(join(stateDir, "abc123", "home"));
-    expect(paths.workspace).toBe(join(stateDir, "abc123", "workspace"));
+    expect(paths.documents).toBe(join(stateDir, "abc123", "documents"));
+    expect(paths.workspace).toBe(
+      join(stateDir, "abc123", "documents", "deepseek-harness", "default-workspace"),
+    );
     expect(paths.tmp).toBe(join(stateDir, "abc123", "tmp"));
     expect(paths.runtime).toBe(join(stateDir, "abc123", "xdg-runtime"));
   });
@@ -141,15 +143,35 @@ describe("worker state", () => {
     expect(() => startWorker(paths, { target: "baseline", scenarioId: "s1" })).toThrow(/--reset/);
   });
 
-  it("starts a worker again with a reset", () => {
+  it("creates every worker directory and makes the runtime directory private", () => {
+    const paths = workerPaths(stateDir, "abc123");
+    startWorker(paths, { target: "baseline", scenarioId: "s1" });
+
+    for (const directory of [paths.home, paths.documents, paths.workspace, paths.tmp]) {
+      expect(existsSync(directory)).toBe(true);
+      expect(statSync(directory).isDirectory()).toBe(true);
+    }
+    expect(statSync(paths.runtime).mode & 0o777).toBe(0o700);
+  });
+
+  it("starts a worker again after its directory was removed", () => {
     const paths = workerPaths(stateDir, "abc123");
     startWorker(paths, { target: "baseline", scenarioId: "s1" });
     markStopped(paths);
+    rmSync(paths.root, { recursive: true, force: true });
 
-    const restarted = startWorker(paths, { target: "baseline", scenarioId: "s1" }, { reset: true });
+    const restarted = startWorker(paths, { target: "baseline", scenarioId: "s1" });
 
     expect(restarted.status).toBe("preparing");
     expect(readWorkerState(paths)?.status).toBe("preparing");
+  });
+
+  it("refuses a start when a directory exists without a state file", () => {
+    const paths = workerPaths(stateDir, "abc123");
+    startWorker(paths, { target: "baseline", scenarioId: "s1" });
+    rmSync(paths.stateFile, { force: true });
+
+    expect(() => startWorker(paths, { target: "baseline", scenarioId: "s1" })).toThrow(/--reset/);
   });
 
   it("replaces the state file atomically and leaves no temporary files behind", () => {
@@ -236,17 +258,5 @@ describe("acquireLock", () => {
 
     const release = acquireLock(paths);
     release();
-  });
-});
-
-describe("removeWorkerDir", () => {
-  it("deletes the worker files", () => {
-    const paths = workerPaths(stateDir, "abc123");
-    startWorker(paths, { target: "baseline", scenarioId: null });
-
-    removeWorkerDir(paths);
-
-    expect(readWorkerState(paths)).toBeNull();
-    expect(listWorkerStates(stateDir)).toEqual([]);
   });
 });

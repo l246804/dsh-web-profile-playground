@@ -1,10 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { parseScenario, loadScenarios, ScenarioError } from "../src/scenario.ts";
+import { loadScenarioById, loadScenarios, parseScenario, ScenarioError } from "../src/scenario.ts";
 
 const tempDirs: string[] = [];
 
@@ -137,6 +137,41 @@ describe("parseScenario", () => {
     expect(error).toBeInstanceOf(ScenarioError);
     expect(error.message).toContain("assets");
   });
+
+  it("rejects a top-level screenshot field with its path", () => {
+    const error = thrownBy(() =>
+      parseScenario(
+        {
+          id: "x",
+          steps: [{ text: "step" }],
+          rubric: "r",
+          screenshot: "after",
+        },
+        "/repo/scenarios/x.ts",
+      ),
+    );
+    expect(error).toBeInstanceOf(ScenarioError);
+    expect(error.message).toContain("screenshot");
+  });
+
+  it("accepts the suite of seed fields on a scenario", () => {
+    const scenario = parseScenario(
+      {
+        id: "x",
+        steps: [{ text: "step" }],
+        rubric: "r",
+        profile: { packages: ["./p.tgz"], patch: [{ insert: [{ id: "a" }] }] },
+        workspace: { files: { "a.md": "a" } },
+        home: { files: { ".env": "A=1" } },
+        env: { A: "1" },
+        mounts: [{ source: "./native", target: "/dsh/native" }],
+      },
+      "/repo/scenarios/x.ts",
+    );
+    expect(scenario.home?.files).toEqual({ ".env": "A=1" });
+    expect(scenario.env).toEqual({ A: "1" });
+    expect(scenario.mounts).toHaveLength(1);
+  });
 });
 
 describe("loadScenarios", () => {
@@ -214,5 +249,47 @@ describe("loadScenarios", () => {
     await expect(
       loadScenarios({ configDir: dir, scenarios: ["scenarios/*.mjs"], targets: {} }),
     ).rejects.toThrow(ScenarioError);
+  });
+
+  it("loads one scenario by id without requiring every file", async () => {
+    const dir = makeTempDir();
+    writeScenario(dir, "alpha.mjs", { id: "alpha", steps: [{ text: "a" }], rubric: "r" });
+    writeScenario(dir, "beta.mjs", { id: "beta", steps: [{ text: "b" }], rubric: "r" });
+
+    const scenario = await loadScenarioById(
+      { configDir: dir, scenarios: ["scenarios/*.mjs"], targets: {} },
+      "beta",
+    );
+    expect(scenario.id).toBe("beta");
+  });
+
+  it("reports an unknown scenario id with the known scenario files", async () => {
+    const dir = makeTempDir();
+    writeScenario(dir, "alpha.mjs", { id: "alpha", steps: [{ text: "a" }], rubric: "r" });
+
+    await expect(
+      loadScenarioById({ configDir: dir, scenarios: ["scenarios/*.mjs"], targets: {} }, "nope"),
+    ).rejects.toThrow(/unknown scenario "nope".*alpha\.mjs/);
+  });
+
+  it("re-reads a scenario file when its modification time changes", async () => {
+    const dir = makeTempDir();
+    const file = writeScenario(dir, "alpha.mjs", {
+      id: "alpha",
+      steps: [{ text: "first" }],
+      rubric: "r",
+    });
+    const config = { configDir: dir, scenarios: ["scenarios/*.mjs"], targets: {} };
+    const first = await loadScenarioById(config, "alpha");
+    expect(first.steps[0]?.text).toBe("first");
+
+    writeFileSync(
+      file,
+      `export default ${JSON.stringify({ id: "alpha", steps: [{ text: "second" }], rubric: "r" })};\n`,
+    );
+    const bumped = new Date(Date.now() + 5000);
+    utimesSync(file, bumped, bumped);
+    const second = await loadScenarioById(config, "alpha");
+    expect(second.steps[0]?.text).toBe("second");
   });
 });

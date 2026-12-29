@@ -3,9 +3,11 @@ import { defineCommand, runMain } from "citty";
 
 import { loadPlaygroundConfig, type ResolvedPlaygroundConfig } from "./config.ts";
 import { runCommand } from "./container.ts";
+import { PlaygroundError, UsageError } from "./errors.ts";
 import { buildImage, dshVersion, imageProblems } from "./image.ts";
 import { prepareWorker, stopWorker } from "./prepare.ts";
-import { loadScenarios } from "./scenario.ts";
+import { loadScenarioById, loadScenarios } from "./scenario.ts";
+import { skillFilePath } from "./skill.ts";
 import { listWorkerStates, workerKey, workerPaths } from "./worker.ts";
 
 interface CommonArgs {
@@ -28,12 +30,14 @@ function errorMessage(error: unknown): string {
 }
 
 function reportFailure(command: string, error: unknown, json: boolean): void {
+  const code = error instanceof PlaygroundError ? error.code : "ERROR";
+  const exitCode = error instanceof PlaygroundError ? error.exitCode : 1;
   if (json) {
-    printJson({ ok: false, command, error: { code: "ERROR", message: errorMessage(error) } });
+    printJson({ ok: false, command, error: { code, message: errorMessage(error) } });
   } else {
     console.error(`${command}: ${errorMessage(error)}`);
   }
-  process.exitCode = 1;
+  process.exitCode = exitCode;
 }
 
 async function readConfig(args: CommonArgs): Promise<ResolvedPlaygroundConfig> {
@@ -50,8 +54,21 @@ function checkNodeVersion(): Check {
   return { name: "node", ok, detail: current };
 }
 
+function parsePort(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  if (!/^\d+$/.test(value)) {
+    throw new UsageError(`--port must be an integer between 1 and 65535: ${value}`);
+  }
+  const port = Number(value);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new UsageError(`--port must be an integer between 1 and 65535: ${value}`);
+  }
+  return port;
+}
+
 async function runDoctor(args: CommonArgs): Promise<void> {
   const json = asJson(args.json);
+  const skillPath = skillFilePath();
   try {
     const config = await readConfig(args);
     const checks: Check[] = [checkNodeVersion()];
@@ -84,10 +101,26 @@ async function runDoctor(args: CommonArgs): Promise<void> {
     }
 
     const ok = checks.every((check) => check.ok);
-    if (json) printJson({ ok, command: "doctor", data: { checks } });
-    else
+    if (json) {
+      if (ok) {
+        printJson({ ok: true, command: "doctor", data: { checks, skillPath } });
+      } else {
+        const failed = checks
+          .filter((check) => !check.ok)
+          .map((check) => check.name)
+          .join(", ");
+        printJson({
+          ok: false,
+          command: "doctor",
+          error: { code: "ENVIRONMENT", message: `environment checks failed: ${failed}` },
+          data: { checks, skillPath },
+        });
+      }
+    } else {
       for (const check of checks)
         console.log(`${check.ok ? "ok" : "FAIL"} ${check.name}: ${check.detail}`);
+      console.log(`skill ${skillPath}`);
+    }
     if (!ok) process.exitCode = 2;
   } catch (error) {
     reportFailure("doctor", error, json);
@@ -139,6 +172,7 @@ const list = defineCommand({
       const config = await readConfig(args as CommonArgs);
       const scenarios = await loadScenarios(config);
       const states = listWorkerStates(config.runtime.stateDir);
+      const skillPath = skillFilePath();
       if (json) {
         printJson({
           ok: true,
@@ -153,12 +187,14 @@ const list = defineCommand({
               ...state,
               paths: workerPaths(config.runtime.stateDir, state.key),
             })),
+            skillPath,
           },
         });
       } else {
         for (const scenario of scenarios) console.log(`scenario ${scenario.id}\t${scenario.file}`);
         for (const state of states)
           console.log(`worker ${state.key}\t${state.status}\t${state.url ?? ""}`);
+        console.log(`skill ${skillPath}`);
       }
     } catch (error) {
       reportFailure("list", error, json);
@@ -172,38 +208,43 @@ const prepare = defineCommand({
     config: { type: "string", description: "Path to playground.config.*" },
     target: { type: "string", description: "Target name", required: true },
     scenario: { type: "string", description: "Scenario id; omit for manual preview" },
-    reset: { type: "boolean", description: "Rebuild an existing worker" },
+    reset: { type: "boolean", description: "Rebuild an existing worker and archive its evidence" },
+    port: { type: "string", description: "Host port for the worker (default: a free port)" },
     json: { type: "boolean", description: "Print one JSON object" },
   },
   async run({ args }) {
     const json = asJson(args.json);
     try {
       const config = await readConfig(args as CommonArgs);
-      const scenario = args.scenario
-        ? ((await loadScenarios(config)).find((item) => item.id === args.scenario) ?? null)
-        : null;
-      if (args.scenario && scenario === null)
-        throw new Error(`unknown scenario "${args.scenario}"`);
-      if (!config.targets[args.target]) throw new Error(`unknown target "${args.target}"`);
+      const hostPort = parsePort(args.port as string | undefined);
+      const scenario = args.scenario ? await loadScenarioById(config, args.scenario) : null;
       const result = await prepareWorker({
         config,
         target: args.target,
         scenario,
-        reset: args.reset,
+        reset: args.reset ?? false,
+        ...(hostPort === undefined ? {} : { hostPort }),
       });
+      const skillPath = skillFilePath();
       const data = {
         key: result.state.key,
         url: result.url,
         home: result.paths.home,
         workspace: result.paths.workspace,
+        documents: result.paths.documents,
         stateFile: result.paths.stateFile,
         scenarioFile: result.scenarioFile,
+        skillPath,
+        ...(result.archiveDir === undefined ? {} : { archiveDir: result.archiveDir }),
       };
       if (json) printJson({ ok: true, command: "prepare", data });
       else {
         console.log(`worker ${data.key}: ${data.url}`);
         console.log(`  home ${data.home}`);
         console.log(`  workspace ${data.workspace}`);
+        console.log(`  documents ${data.documents}`);
+        if (data.archiveDir !== undefined) console.log(`  archived ${data.archiveDir}`);
+        console.log(`skill ${skillPath}`);
       }
     } catch (error) {
       reportFailure("prepare", error, json);
@@ -228,7 +269,7 @@ const stop = defineCommand({
       if (args.all) {
         keys = listWorkerStates(config.runtime.stateDir).map((state) => state.key);
       } else {
-        if (!args.target) throw new Error("pass --target or --all");
+        if (!args.target) throw new UsageError("pass --target or --all");
         keys = [workerKey(config.configFile, args.target, args.scenario ?? null)];
       }
       const stopped = keys.map((key) => stopWorker(config, key));
