@@ -1,12 +1,13 @@
 import { z } from "zod";
 
 import { ConfigError } from "./errors.ts";
+import { PatchJsExpression } from "./patch.ts";
 
 const PatchOverrideSchema = z
   .looseObject({
     id: z.string().min(1).optional(),
     name: z.string().min(1).optional(),
-    disabled: z.boolean().optional(),
+    disabled: z.union([z.boolean(), z.instanceof(PatchJsExpression)]).optional(),
     insert: z.array(z.record(z.string(), z.unknown())).min(1).optional(),
   })
   .refine((row) => row.id !== undefined || row.insert !== undefined, {

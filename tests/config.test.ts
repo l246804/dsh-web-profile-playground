@@ -127,6 +127,37 @@ describe("parsePlaygroundConfig", () => {
     expect(defineConfig(input)).toBe(input);
   });
 
+  it("defineConfig rejects misspelled or unknown top-level keys at compile time", () => {
+    defineConfig({
+      runtime: { containerCommand: ["docker"] },
+      targets: { baseline: {} },
+      // @ts-expect-error unknown top-level keys must not compile
+      scenarious: [],
+    });
+    // @ts-expect-error runtime requires containerCommand
+    defineConfig({ runtime: {}, targets: {} });
+  });
+
+  it("loadPlaygroundConfig loads a config importing defineConfig from the package name", async () => {
+    const dir = mkdtempSync(join(process.cwd(), ".playground-cfg-selfref-"));
+    tempDirs.push(dir);
+    const file = join(dir, "playground.config.ts");
+    writeFileSync(
+      file,
+      [
+        'import { defineConfig } from "dsh-web-profile-playground";',
+        "export default defineConfig({",
+        '  runtime: { containerCommand: ["docker"] },',
+        "  targets: { baseline: {} },",
+        "});",
+        "",
+      ].join("\n"),
+    );
+    const loaded = await loadPlaygroundConfig({ cwd: dir, configFile: file });
+    expect(loaded.targets.baseline).toEqual({});
+    expect(loaded.runtime.stateDir).toBe(join(dir, ".dsh-playground"));
+  });
+
   it("rejects a misspelled target field with its path", () => {
     const error = thrownBy(() =>
       parsePlaygroundConfig(

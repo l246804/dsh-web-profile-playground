@@ -1,6 +1,6 @@
 import { dirname, resolve } from "node:path";
 
-import { createDefineConfig, loadConfig } from "c12";
+import { loadConfig } from "c12";
 import { z } from "zod";
 
 import { ConfigError } from "./errors.ts";
@@ -35,7 +35,13 @@ export type ResolvedPlaygroundConfig = z.output<typeof PlaygroundConfigSchema> &
   configDir: string;
 };
 
-export const defineConfig = createDefineConfig<PlaygroundConfig>();
+/**
+ * Identity helper that types a `playground.config.ts` export as `PlaygroundConfig`.
+ * The parameter context gives editor autocomplete, excess-key checks, and literal enums.
+ */
+export function defineConfig(config: PlaygroundConfig): PlaygroundConfig {
+  return config;
+}
 
 export interface LoadPlaygroundConfigOptions {
   cwd?: string;

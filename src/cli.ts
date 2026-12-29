@@ -235,6 +235,7 @@ const prepare = defineCommand({
         stateFile: result.paths.stateFile,
         scenarioFile: result.scenarioFile,
         skillPath,
+        warnings: result.warnings,
         ...(result.archiveDir === undefined ? {} : { archiveDir: result.archiveDir }),
       };
       if (json) printJson({ ok: true, command: "prepare", data });
@@ -245,6 +246,7 @@ const prepare = defineCommand({
         console.log(`  documents ${data.documents}`);
         if (data.archiveDir !== undefined) console.log(`  archived ${data.archiveDir}`);
         console.log(`skill ${skillPath}`);
+        for (const warning of data.warnings) console.log(`warning ${warning}`);
       }
     } catch (error) {
       reportFailure("prepare", error, json);

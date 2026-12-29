@@ -26,6 +26,7 @@ import {
 } from "./container.ts";
 import { ConfigError, EnvironmentError, StartFailedError, UsageError } from "./errors.ts";
 import { currentImageTag, imageProblems } from "./image.ts";
+import { stringifyPatchYaml } from "./patch.ts";
 import type { LoadedScenario } from "./scenario.ts";
 import { mergeSeeds, patchLayersFor, resolveSeedEnv, type MergedSeed } from "./seed.ts";
 import {
@@ -46,6 +47,8 @@ export interface PreparedWorker {
   paths: WorkerPaths;
   url: string;
   scenarioFile: string | null;
+  /** Non-fatal warnings printed by DSH at startup, such as a plugin failing to activate. */
+  warnings: string[];
   /** Where the previous worker directory was archived, only when this run archived one. */
   archiveDir?: string;
 }
@@ -180,14 +183,10 @@ export function seedProfile(
   const layers = patchLayersFor(seed.profile.patch);
   if (layers.profile.length > 0) {
     mkdirSync(dirname(profilePatchFile), { recursive: true });
-    writeFileSync(profilePatchFile, `${JSON.stringify(layers.profile, null, 2)}\n`, "utf8");
+    writeFileSync(profilePatchFile, stringifyPatchYaml(layers.profile), "utf8");
   }
 
-  writeFileSync(
-    join(paths.home, "cordis.patch.yml"),
-    `${JSON.stringify(layers.home, null, 2)}\n`,
-    "utf8",
-  );
+  writeFileSync(join(paths.home, "cordis.patch.yml"), stringifyPatchYaml(layers.home), "utf8");
 }
 
 function shellQuote(value: string): string {
@@ -245,6 +244,18 @@ export function normalizeDshUrl(value: string, hostPort: number): string {
   url.hostname = "127.0.0.1";
   url.port = String(hostPort);
   return url.toString();
+}
+
+/** Extract startup warnings (such as failed plugin entries) from container logs. */
+export function extractStartupWarnings(log: string): string[] {
+  const warnings: string[] = [];
+  for (const line of log.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith("dsh: warning:") || /^\S+\s+\([^)]+\):\s*Error:/.test(trimmed)) {
+      warnings.push(trimmed);
+    }
+  }
+  return warnings;
 }
 
 async function findFreePort(): Promise<number> {
@@ -432,12 +443,14 @@ export async function prepareWorker(options: PrepareWorkerOptions): Promise<Prep
         options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
         seed,
       );
+      const warnings = extractStartupWarnings(readFileSync(paths.logFile, "utf8"));
       const state = markRunning(paths, url);
       return {
         state,
         paths,
         url,
         scenarioFile: scenario?.file ?? null,
+        warnings,
         ...(archiveDir === undefined ? {} : { archiveDir }),
       };
     } catch (error) {

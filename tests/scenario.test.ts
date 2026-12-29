@@ -4,7 +4,28 @@ import { join, resolve } from "node:path";
 
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { loadScenarioById, loadScenarios, parseScenario, ScenarioError } from "../src/scenario.ts";
+import {
+  defineScenario,
+  loadScenarioById,
+  loadScenarios,
+  parseScenario,
+  ScenarioError,
+} from "../src/scenario.ts";
+
+describe("defineScenario", () => {
+  it("types and returns the scenario unchanged", () => {
+    const input = {
+      id: "demo",
+      steps: [{ text: "open the page", screenshot: "after" as const }],
+      rubric: "page opens",
+    };
+    expect(defineScenario(input)).toBe(input);
+    // @ts-expect-error top-level screenshot is not a valid scenario field
+    defineScenario({ ...input, screenshot: "after" });
+    // @ts-expect-error steps are required
+    defineScenario({ id: "demo", rubric: "page opens" });
+  });
+});
 
 const tempDirs: string[] = [];
 

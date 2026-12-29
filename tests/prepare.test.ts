@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { parsePlaygroundConfig } from "../src/config.ts";
 import {
   archiveWorkerDir,
+  extractStartupWarnings,
   findDshUrl,
   normalizeDshUrl,
   prepareWorker,
@@ -330,6 +331,20 @@ describe("dsh URL helpers", () => {
     expect(normalizeDshUrl("http://10.0.0.5:8080/?token=abc", 45123)).toBe(
       "http://127.0.0.1:45123/?token=abc",
     );
+  });
+
+  it("collects DSH startup warnings and failed plugin activation lines", () => {
+    const log = [
+      "dsh: initialized profile web",
+      "dsh: warning: 1 entry did not activate",
+      'team-review-toolkit (team-review-toolkit): Error: cannot get property "tools" without inject',
+      "    at new apply (file:///dsh/home/index.js:10:7)",
+      "dsh web: http://10.0.0.5:8080/?token=abc",
+    ].join("\n");
+    expect(extractStartupWarnings(log)).toEqual([
+      "dsh: warning: 1 entry did not activate",
+      'team-review-toolkit (team-review-toolkit): Error: cannot get property "tools" without inject',
+    ]);
   });
 });
 

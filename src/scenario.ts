@@ -25,6 +25,11 @@ export const ScenarioSchema = z.strictObject({
 });
 export type Scenario = z.infer<typeof ScenarioSchema>;
 
+/** Identity helper that types a scenario file's default export as `Scenario`. */
+export function defineScenario(scenario: Scenario): Scenario {
+  return scenario;
+}
+
 export type LoadedScenario = Scenario & { file: string };
 
 function issuePath(issue: z.ZodError["issues"][number]): string {
