@@ -18,7 +18,7 @@
    - 修改 `agent-preset-registry` 把默认 preset 改成 `team-reviewer`；
    - 设置默认模型和无人值守权限，让验证 agent 自己就能把场景跑完。
 4. **`dshHome.files` 和 `profileHome.files`**：分别往 `$DSH_HOME/AGENTS.md` 写团队规则文件，往 `$DSH_HOME/profiles/web/team-profile-notes.md` 写 profile 附属说明。
-5. **插件侧报告脚本** `scripts/summarize.mjs`：在 playground 之外通过运行中 worker 的内置会话查询 HTTP 接口（`session/list`、`session/events`）读取会话证据，与底层会话存储格式无关；检查会话里是否真的调了 `review_checklist`、是否把 token 泄漏标成了 `P0`，输出 `report.json`。core 完全不感知这个脚本。要在 `dsh-playground stop` 停止 worker 之前运行。
+5. **插件侧报告脚本** `scripts/summarize.mjs`：在 playground 之外从正在运行的 worker 读取会话记录（通过 DSH 自带的会话查询能力，不直接读磁盘存储文件），检查会话里是否真的调了 `review_checklist`、是否把 token 泄漏标成了 `P0`，输出 `report.json`。core 完全不感知这个脚本。要在 `dsh-playground stop` 停止 worker 之前运行。
 
 ## 准备 tarball
 
@@ -39,7 +39,7 @@ node scripts/summarize.mjs prepare.json
 cat report.json
 ```
 
-`summarize.mjs` 通过运行中 worker 的内置会话查询 HTTP 接口读证据，与底层会话存储格式无关；必须在 `dsh-playground stop` 停止 worker 之前运行。
+`summarize.mjs` 从运行中的 worker 读取会话记录证据（不依赖具体存储文件格式）；必须在 `dsh-playground stop` 停止 worker 之前运行。
 
 对比基线（不装插件、不改默认 preset）：
 

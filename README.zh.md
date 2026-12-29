@@ -118,14 +118,15 @@ dsh-playground stop --target dev --scenario hello
 3. **基于证据判定。** 按 `rubric` 每一项对应的证据类型取证：UI 表现看页面与完整截图，模型路由与工具调用看会话事件，`rubric` 要求两边对照时同时核对。证据不足的项目记为 `unverified`（待判定）。`rubric` 绝不发给被测会话。
 4. **停止环境。** `dsh-playground stop ...` 停止容器并保留磁盘上的文件。
 
-本包在 `skills/dsh-web-profile-playground/SKILL.md` 随附了一份验证 skill，有两种方式交给 agent 使用：
+本包在 `skills/dsh-web-profile-playground/SKILL.md` 随附了一份写给验证 agent 的操作说明（一份普通的 Markdown 手册，讲怎么操作页面、怎么截完整图、怎么看会话记录证据）。给 agent 使用有两种方式：
 
-- **安装为项目 skill（推荐，适合长期使用）。** 把 `dsh-web-profile-playground` 加为项目依赖后，运行 `npx skills sync`（来自 [`skills`](https://www.npmjs.com/package/skills) CLI）。它会自动发现 `node_modules` 里依赖包自带的 `skills/<名称>/SKILL.md` 并安装到项目的 `.agents/skills/` 目录，DSH 和其他支持该目录的 agent 会自动加载它。
-- **按路径直接读取（零配置）。** `doctor`、`list` 和 `prepare` 的输出都会返回 `skillPath`。你可以让 agent 直接读 `data.skillPath`，或者在项目 `AGENTS.md` 里加一行：
+- **按文件路径直接读取（零安装，永远可用，推荐默认方式）。** 跑 `dsh-playground prepare`（或 `list` / `doctor`）时，返回结果里会有一个 `skillPath` 字段，就是这份 `SKILL.md` 在你电脑上的绝对路径。agent 用自己的**文件读取工具**打开这个路径读一遍里面的步骤照着做即可。它**不会**把文件注册到任何技能目录，也**不依赖** DSH 的 skill 加载机制，本质上就是“按路径读一份说明书”。想让项目里的 agent 记得去读，可以在项目 `AGENTS.md` 里加一行：
 
 ```md
 验证 DSH web profile 场景前，先运行 `dsh-playground list --json` 并读取返回的 `data.skillPath`。
 ```
+
+- **复制或同步到技能目录（可选，适合希望 DSH 自动按名称加载的场景）。** 如果你希望它像其他 skill 一样出现在 DSH 的技能列表里，把本包 `skills/dsh-web-profile-playground/` 整个文件夹复制（或建软链接）到项目的 `.agents/skills/`（或全局的 `~/.agents/skills/`）下即可。像 [`skills`](https://www.npmjs.com/package/skills) 的 `npx skills sync` 这类工具也能扫描 `node_modules` 里的 `skills/` 目录自动同步，但第三方包对外暴露 skill 的约定后续可能调整；显式放置文件夹或直接读取 `skillPath` 始终可靠。
 
 ## 示例
 

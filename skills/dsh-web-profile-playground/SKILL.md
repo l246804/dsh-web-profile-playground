@@ -84,58 +84,35 @@ adapt to the actual layout.
 
 ### Reading session evidence
 
-Read recorded session events through the running worker's own query interface
-(`POST /api/session/list` and `POST /api/session/events`). It goes through DSH's
-`sessionQuery` service, so it works regardless of how DSH persists sessions on disk
-(JSONL, SQLite, or another backend), and it reads the sessions inside this worker
-rather than your own host session store.
+Inspect the session you drove inside this worker through the session-record features
+available in that DSH version. Depending on the deployment, use whichever of these is
+available to you:
 
-Use this script as a starting point (Node 22+):
+- In the browser at `url`, open the session's history, details, export or diagnostics
+  view if the interface exposes one.
+- Use a session-inspection tool, CLI command or HTTP endpoint provided by that DSH
+  version to read the session's recorded messages and tool calls on the worker.
 
-```js
-// Usage: node read-worker-sessions.mjs '<worker url from prepare data.url>'
-const url = process.argv[2];
-const base = new URL(url).origin;
-const first = await fetch(url, { redirect: "manual" });
-const cookie = (first.headers.getSetCookie?.() ?? []).map((c) => c.split(";")[0]).join("; ");
+Prefer interfaces that go through DSH's own session query layer rather than assuming a
+specific on-disk storage layout: DSH can store sessions in different backends (such as
+JSONL files or SQLite), and file formats or RPC endpoint names can change across
+releases. Do not open your own host session store by mistake: only read the session
+inside this worker.
 
-async function rpc(method, args) {
-  const res = await fetch(`${base}/api/${method}`, {
-    method: "POST",
-    headers: { "content-type": "application/json", cookie },
-    body: JSON.stringify({ type: "client-request", rpcId: crypto.randomUUID(), method, payload: { args } }),
-  });
-  const body = await res.json();
-  if (!body.result?.ok) throw new Error(`${method} failed: ${JSON.stringify(body.result?.error)}`);
-  return body.result.value;
-}
+What to verify from the session record:
 
-const { items } = await rpc("session/list", { _request: {} });
-for (const item of items) {
-  if (item.blank) continue; // skip sessions no message was sent to
-  const page = await rpc("session/events", {
-    request: { address: { kind: "session", sessionId: item.sessionId }, maxMessages: 500 },
-  });
-  console.log(item.sessionId, "running:", item.running, "cursor:", page.cursor);
-  for (const record of page.records) {
-    const evt = record.event ?? record;
-    console.log(evt.type, JSON.stringify(evt.data ?? evt));
-  }
-}
-```
+- **How the turn ended.** Did the model turn finish cleanly, or did it stop on an
+  error (for example missing API credentials, a rate limit, or a model setting the
+  provider rejected)? A page that looks normal can still contain a failed turn.
+- **What tools actually ran and what came back.** Check the recorded tool calls,
+  their arguments and their returned results. A model's own statement ("I checked
+  it") is not proof that a tool ran.
+- **Which model, preset and prompt produced the result.** Confirm the session used
+  the model route and agent preset expected for this target, and read the assistant's
+  final answer.
 
-What to look for in the events:
-
-- Whether the run finished cleanly or ended in an error (for example missing
-  credentials, model rate limits or an unsupported model setting). A page that looks
-  normal can still have a failed model turn.
-- Which tools the model actually called, with what arguments, and what those calls
-  returned. Model self-reports ("I ran the check") are not proof that a tool ran.
-- Which model and preset produced the final answer, and what that answer said.
-
-If you need older events beyond one page, pass `beforeSeq: page.cursor` (or the cursor
-given by the previous page) to fetch the preceding window. Read sessions before
-`dsh-playground stop` whenever possible.
+Read the session evidence before `dsh-playground stop` whenever possible, and note
+which session (its id or timestamp) and source you used in your conclusion.
 
 ### Matching evidence to `rubric`
 

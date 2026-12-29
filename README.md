@@ -118,14 +118,15 @@ Every command accepts `--json` and writes one JSON line to stdout:
 3. **Judge with evidence.** The verifying agent checks each `rubric` item against evidence of its own kind: page state and screenshots for UI behavior, recorded session events for model and tool behavior, and both when `rubric` asks for cross-checking. Items without enough evidence are reported as `unverified`. `rubric` is never sent to the session under test.
 4. **Stop.** `dsh-playground stop ...` stops the container and keeps its files on disk.
 
-The package ships one skill at `skills/dsh-web-profile-playground/SKILL.md`. Two ways to give it to your agent:
+The package ships one instruction file for verifying agents at `skills/dsh-web-profile-playground/SKILL.md`. It is a plain Markdown playbook that explains how to drive a worker, take complete screenshots and check session evidence. There are two ways to get it in front of your agent:
 
-- **Install it as a project skill (recommended for recurring use).** After adding `dsh-web-profile-playground` as a project dependency, run `npx skills sync` (from the [`skills`](https://www.npmjs.com/package/skills) CLI). It discovers `skills/<name>/SKILL.md` inside `node_modules` and installs it into `.agents/skills/`, which DSH and other agents load automatically.
-- **Read it by path (zero setup).** Every CLI run reports `skillPath` (`doctor`, `list` and `prepare`). Point your agent at it via `data.skillPath`, or add this line to your project's `AGENTS.md`:
+- **Read the file directly (zero install, works everywhere).** Running `dsh-playground prepare` (or `list` / `doctor`) prints `skillPath` — the absolute path of that `SKILL.md` file on your machine. Your agent simply opens and reads that file with its file-reading tool and follows the steps in it. This does **not** register a skill in any directory and does **not** require DSH's skill loader; it is just reading a playbook file by its path. To remind an agent in your project to do that, add this line to the project's `AGENTS.md`:
 
 ```md
 Before checking a DSH web profile scenario, run `dsh-playground list --json` and read `data.skillPath`.
 ```
+
+- **Copy or sync it into a skill directory (optional, for recurring use).** If you prefer DSH to load it automatically as a named skill, place a copy (or symlink) of `skills/dsh-web-profile-playground/` from this package into `.agents/skills/` in your project (or into `~/.agents/skills/` globally). Tools such as [`skills`](https://www.npmjs.com/package/skills) (`npx skills sync`) can also discover `skills/` folders inside `node_modules`, but how third-party packages expose skills can change; placing the folder explicitly or reading `skillPath` directly always works.
 
 ## Examples
 
