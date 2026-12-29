@@ -31,12 +31,10 @@ directory from `data.skillPath` in any CLI output.
    screenshot is saved to disk. If the scenario spawns asynchronous work, wait until
    it finishes before moving to judgement.
 4. **Collect evidence and judge against `rubric`.** Keep `rubric` in your own context:
-   it guides your judgement and is never sent to the session under test. Inspect the
-   page state, your saved screenshots and the session's recorded events (see
-   [Reading session evidence](#reading-session-evidence)), then check each item of
-   `rubric` against them. Done when every item of `rubric` has a verdict backed by
-   evidence you can point to; when evidence is missing or contradictory, record it as
-   unverified with the missing fact stated.
+   it guides your judgement and is never sent to the session under test. Check each
+   item of `rubric` against evidence of the kind that item is about (see
+   [Matching evidence to `rubric`](#matching-evidence-to-rubric)). Done when every item
+   of `rubric` has a verdict and the evidence behind it.
 5. **Stop the worker.** Run `dsh-playground stop --target <name> --scenario <id>`
    (or `stop --all`). Done when `stop` exits 0. Stopping keeps all files on disk for
    later inspection; `prepare --reset` on a later run archives the previous directory
@@ -136,5 +134,21 @@ What to look for in the events:
 - Which model and preset produced the final answer, and what that answer said.
 
 If you need older events beyond one page, pass `beforeSeq: page.cursor` (or the cursor
-given by the previous page) to fetch the preceding window. After `dsh-playground stop`
-the session evidence files remain on disk; read them before stopping whenever possible.
+given by the previous page) to fetch the preceding window. Read sessions before
+`dsh-playground stop` whenever possible.
+
+### Matching evidence to `rubric`
+
+Judge each `rubric` item with evidence of its own kind, plus `both` when the rubric asks for cross-checking:
+
+- **UI items** (layout, visual state, dialogs, rendered output, interaction feedback): use the live page and your complete screenshots. Paths, source code or the model's claim that it rendered something do not show what the page looks like.
+- **Behavior items** (which model was selected, which tools ran and with what result, permission or sandbox decisions, plugin activation): use the session events from the query script. A model's prose claim ("I ran the check") is not proof that a tool ran.
+- **`rubric` overrides defaults.** When an item explicitly asks to verify both (for example, a tool's result must match what the UI card shows), check both channels and confirm they agree.
+
+Give each `rubric` item one of three verdicts with its evidence pointer (screenshot file path or session event summary):
+
+| Verdict | When |
+| --- | --- |
+| `pass` | The evidence confirms this `rubric` item. |
+| `fail` | The evidence contradicts this `rubric` item. |
+| `unverified` | Required evidence is missing or ambiguous. State what is missing instead of inferring a pass from another channel. |

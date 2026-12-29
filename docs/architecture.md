@@ -1,8 +1,6 @@
 # Architecture
 
-This repository extracts the generic runner from `dsh-pstack/playground`. It is the unofficial web profile playground for DeepSeek Harness plugin authors. The design direction is in [docs/design/playground-architecture.zh.md](./design/playground-architecture.zh.md). The shared seed and patch layer decision is in [docs/adr/0001-shared-seed-and-patch-layers.md](./adr/0001-shared-seed-and-patch-layers.md).
-
-## Current state
+This package prepares isolated DSH `web` profile workers for plugin verification. Recorded design decisions live in [docs/adr/](./adr/).
 
 The repository is a single Vite+ package. `src/` holds the implementation, `tests/` the tests, and the repository root the configuration (`package.json`, `vite.config.ts`, `tsconfig.json`). `src/index.ts` is the library entry point; `src/cli.ts` is the `dsh-playground` bin. Runnable examples live under `examples/`; see [examples/README.md](../examples/README.md).
 
