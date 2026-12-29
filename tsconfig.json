@@ -10,7 +10,10 @@
     "allowImportingTsExtensions": true,
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "paths": {
+      "dsh-web-profile-playground": ["./src/index.ts"]
+    }
   },
   "include": ["src", "tests", "vite.config.ts", "bump.config.ts", "examples"]
 }

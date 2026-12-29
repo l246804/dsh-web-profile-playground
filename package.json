@@ -48,7 +48,7 @@
     "access": "public"
   },
   "scripts": {
-    "ci": "vp check && vp run typecheck && vp test && vp run build",
+    "ci": "vp run build && vp check && vp run typecheck && vp test",
     "preversion": "pnpm run ci",
     "release": "bumpp",
     "prepublishOnly": "vp run build"
