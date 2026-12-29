@@ -144,12 +144,15 @@ dsh-playground stop --target dev --scenario hello
 | 结果类型 | `error.code` | 退出码 | 典型情况 |
 | --- | --- | --- | --- |
 | 成功 | （无 `error`） | 0 | `{ "ok": true, "command": "<name>", "data": { ... } }` |
-| 用法错误 | `USAGE` | 1 | 未知 flag 或子命令、缺少必填参数、`--port` 非法、target 或 scenario id 不存在、scenario 不适用于该 target、未加 `--reset` 重建已存在的 worker、`stop` 的 worker 不存在、`list`/`prepare`/`stop` 找不到 `playground.config` |
+| 用法错误 | `USAGE` | 1 | 未知 flag 或子命令、缺少必填参数、`--port` 非法、target 或 scenario id 不存在、scenario 不适用于该 target、未加 `--reset` 重建已存在的 worker、worker 正被另一个 playground 进程占用、`stop` 的 worker 不存在、`list`/`prepare`/`stop` 找不到 `playground.config` |
 | 配置错误 | `CONFIG` | 1 | 配置或场景未通过 schema 校验；种子路径越界、禁写文件、路径重叠、挂载目标重复或保留；asset/插件包/挂载源不存在；`env` 引用了未设置的 `${VAR}`；`state.json` 损坏；显式 `--config` 指定的文件不存在 |
 | 环境错误 | `ENVIRONMENT` | 2 | 容器 CLI 不可运行、读不到 `dsh` 版本、worker 镜像缺失或不匹配、profile 初始化容器执行失败、`stop` 无法停止容器，或其他非预期系统/命令异常 |
 | 启动失败 | `START_FAILED` | 2 | worker 容器在输出 URL 前退出，或其 URL 在超时前未响应 HTTP |
+| 内部错误 | `INTERNAL` | 1 | 上述类型之外的未预期异常。stderr 会附带完整错误堆栈供排查。 |
 
 失败信封统一为 `{ "ok": false, "command": "<name>", "error": { "code", "message" } }`。只有 `doctor` 在失败时额外带 `data: { checks, skillPath }`，方便查看具体哪项环境检查没过。
+
+损坏 `state.json` 的处理方式：只要某个 worker 目录的 `state.json` 解析失败，演练场**不会**擅自移动或删除该目录（包括执行 `prepare --reset` 时也一样报错中止）。报错信息会直接指出需要人工移走或删除的目录路径，方便你先检查保留的证据。场景按 `scenario.id` 匹配 `scenarios` 匹配到的文件；匹配到的每个场景文件本身都必须合法，草稿文件请用 glob 的 `!` 排除模式剔除，不要留在匹配目录里。
 
 ### 成功时 `data` 字段
 

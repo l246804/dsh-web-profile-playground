@@ -31,7 +31,7 @@ Glossary terms (Playground, Scenario, Target, Worker, Verifying agent, Manual pr
 Every command accepts `--json` and writes one JSON line to stdout for both success and failure (including argument errors such as missing `--target` or unknown flags):
 
 - Success: `{ "ok": true, "command": "<name>", "data": ... }`, exit code 0.
-- Failure: `{ "ok": false, "command": "<name>", "error": { "code", "message" } }`. Exit code 1 means `USAGE` or `CONFIG`; exit code 2 means `ENVIRONMENT` or `START_FAILED`. For `doctor` failures, `data.checks` lists each check's `ok` and `detail`.
+- Failure: `{ "ok": false, "command": "<name>", "error": { "code", "message" } }`. Exit code 1 means `USAGE`, `CONFIG` or `INTERNAL` (for `INTERNAL`, stderr also has the stack trace); exit code 2 means `ENVIRONMENT` or `START_FAILED`. For `doctor` failures, `data.checks` lists each check's `ok` and `detail`. Do not retry `prepare` in a loop on `CONFIG` errors such as a corrupted `state.json` or missing seed files: report the file or directory path to a human to resolve manually.
 - Do not pass `--help` together with `--json` when parsing output: `--help` prints plain text and exits 0.
 - Common options: `--config <path>` selects the config file (otherwise `playground.config.*` in the current directory); `prepare` also takes `--port <1-65535>`.
 

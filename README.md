@@ -144,12 +144,15 @@ Exit codes and error envelopes:
 | Outcome | `error.code` | Exit code | Meaning |
 | --- | --- | --- | --- |
 | Success | (no `error`) | 0 | `{ "ok": true, "command": "<name>", "data": { ... } }` |
-| Usage error | `USAGE` | 1 | Unknown flag or subcommand, missing required flag, invalid `--port`, unknown target or scenario id, scenario not allowed for target, worker already exists without `--reset`, worker does not exist on `stop`, missing `playground.config` for `list`/`prepare`/`stop` |
+| Usage error | `USAGE` | 1 | Unknown flag or subcommand, missing required flag, invalid `--port`, unknown target or scenario id, scenario not allowed for target, worker already exists without `--reset`, worker is busy in another playground process, worker does not exist on `stop`, missing `playground.config` for `list`/`prepare`/`stop` |
 | Config error | `CONFIG` | 1 | `playground.config` or scenario fails schema validation; forbidden or escaping seed path, overlapping files, duplicate or reserved mount target; missing asset/package/mount source; unset `${VAR}` in `env`; corrupt `state.json`; explicitly passed `--config` file not found |
 | Environment error | `ENVIRONMENT` | 2 | Container CLI not runnable, `dsh` version unreadable, worker image missing or mismatched, profile setup container failed, `stop` cannot stop container, or an unexpected OS/command failure |
 | Startup failure | `START_FAILED` | 2 | Worker container exited before reporting its URL, or its URL did not answer HTTP within the timeout |
+| Internal error | `INTERNAL` | 1 | An unexpected error not covered above. Full stack trace is printed to stderr. |
 
 Failure envelopes are `{ "ok": false, "command": "<name>", "error": { "code", "message" } }`. Only `doctor` also includes `data: { checks, skillPath }` on failure so callers can see which environment check failed.
+
+Corrupted `state.json` handling: Playground never moves or deletes a worker directory whose `state.json` fails to parse, even under `prepare --reset`. The error message names the worker directory to move aside or remove manually so you can inspect its evidence first. Scenario lookup matches `scenario.id` in files matched by `scenarios`; every matched scenario file must itself be valid, so exclude draft files with a `!` glob pattern rather than leaving broken files alongside runnable ones.
 
 ### Success `data` fields
 
