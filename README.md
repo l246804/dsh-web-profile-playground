@@ -118,7 +118,10 @@ Every command accepts `--json` and writes one JSON line to stdout:
 3. **Judge with evidence.** The verifying agent checks each `rubric` item against evidence of its own kind: page state and screenshots for UI behavior, recorded session events for model and tool behavior, and both when `rubric` asks for cross-checking. Items without enough evidence are reported as `unverified`. `rubric` is never sent to the session under test.
 4. **Stop.** `dsh-playground stop ...` stops the container and keeps its files on disk.
 
-To make the skill discoverable from your own project, add a short pointer to its `AGENTS.md`:
+The package ships one skill at `skills/dsh-web-profile-playground/SKILL.md`. Two ways to give it to your agent:
+
+- **Install it as a project skill (recommended for recurring use).** After adding `dsh-web-profile-playground` as a project dependency, run `npx skills sync` (from the [`skills`](https://www.npmjs.com/package/skills) CLI). It discovers `skills/<name>/SKILL.md` inside `node_modules` and installs it into `.agents/skills/`, which DSH and other agents load automatically.
+- **Read it by path (zero setup).** Every CLI run reports `skillPath` (`doctor`, `list` and `prepare`). Point your agent at it via `data.skillPath`, or add this line to your project's `AGENTS.md`:
 
 ```md
 Before checking a DSH web profile scenario, run `dsh-playground list --json` and read `data.skillPath`.

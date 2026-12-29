@@ -118,7 +118,10 @@ dsh-playground stop --target dev --scenario hello
 3. **基于证据判定。** 按 `rubric` 每一项对应的证据类型取证：UI 表现看页面与完整截图，模型路由与工具调用看会话事件，`rubric` 要求两边对照时同时核对。证据不足的项目记为 `unverified`（待判定）。`rubric` 绝不发给被测会话。
 4. **停止环境。** `dsh-playground stop ...` 停止容器并保留磁盘上的文件。
 
-如果希望 AI agent 在你自己的项目里自动找到随包 skill，在项目的 `AGENTS.md` 里加一句简短指引：
+本包在 `skills/dsh-web-profile-playground/SKILL.md` 随附了一份验证 skill，有两种方式交给 agent 使用：
+
+- **安装为项目 skill（推荐，适合长期使用）。** 把 `dsh-web-profile-playground` 加为项目依赖后，运行 `npx skills sync`（来自 [`skills`](https://www.npmjs.com/package/skills) CLI）。它会自动发现 `node_modules` 里依赖包自带的 `skills/<名称>/SKILL.md` 并安装到项目的 `.agents/skills/` 目录，DSH 和其他支持该目录的 agent 会自动加载它。
+- **按路径直接读取（零配置）。** `doctor`、`list` 和 `prepare` 的输出都会返回 `skillPath`。你可以让 agent 直接读 `data.skillPath`，或者在项目 `AGENTS.md` 里加一行：
 
 ```md
 验证 DSH web profile 场景前，先运行 `dsh-playground list --json` 并读取返回的 `data.skillPath`。
