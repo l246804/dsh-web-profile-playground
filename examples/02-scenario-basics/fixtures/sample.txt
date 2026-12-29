@@ -1,0 +1,2 @@
+This file is an asset of examples/02-scenario-basics.
+The workspace-note scenario copies it into the worker default workspace.

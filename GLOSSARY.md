@@ -9,11 +9,11 @@
 _Avoid_: 验证场, runner, harness
 
 **Scenario**:
-一项命名检查，由 steps、rubric 和可选的 setup 组成。
+一项命名检查。包含 id、steps、rubric，以及可选的 targets 和 Seed 字段。
 _Avoid_: case, test
 
 **Target**:
-一次场景运行所用的命名初始状态，例如插件安装前后的两个 target。
+一次运行使用的命名初始状态，本身就是一组 Seed 字段。例如插件安装前后的两个 target。
 _Avoid_: variant, environment
 
 **Worker**:
@@ -27,7 +27,11 @@ _Avoid_: sandbox, container
 插件侧可选的验证结果文件。格式和使用方式由插件自己决定，core 不定义。
 
 **Manual preview**:
-不带 scenario 的 prepare，只用 target 的 seed 起 worker 并打印 URL，供人自己操作。
+不带 scenario 的 prepare。应用 target 的全部 Seed，起 worker 并打印 URL，供人自己操作。
+
+**Archive**:
+`--reset` 重建 worker 前移走旧 worker 全部文件的目录，用来保留证据。
+_Avoid_: backup, trash
 
 **Seed**:
-worker 启动前写入的初始文件和 DSH profile 配置。
+worker 启动前写入的初始文件、环境变量和 DSH profile 配置。target 和 scenario 都可以声明。

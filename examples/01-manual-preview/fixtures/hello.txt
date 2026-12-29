@@ -1,0 +1,2 @@
+Hello from examples/01-manual-preview fixtures/hello.txt.
+The seeded target copied this file with workspace.assets.

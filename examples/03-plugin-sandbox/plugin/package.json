@@ -1,0 +1,20 @@
+{
+  "name": "dsh-playground-hello",
+  "version": "0.1.0",
+  "description": "Minimal DSH web bundle for the dsh-playground plugin sandbox example.",
+  "files": [
+    "index.js",
+    "cordis.patch.yml"
+  ],
+  "type": "module",
+  "main": "index.js",
+  "engines": {
+    "dsh": ">=0.4.0-alpha.1"
+  },
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

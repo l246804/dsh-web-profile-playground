@@ -1,0 +1,5 @@
+vendor/*.tgz
+native/
+.dsh-playground/
+prepare.json
+report.json
