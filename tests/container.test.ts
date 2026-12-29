@@ -301,4 +301,22 @@ describe("runCommand", () => {
     expect(result.status).not.toBe(0);
     expect(result.stderr.length).toBeGreaterThan(0);
   });
+
+  it("captures output larger than the default 1 MiB child_process buffer", () => {
+    const result = runCommand([
+      process.execPath,
+      "-e",
+      'process.stdout.write("x".repeat(2 * 1024 * 1024))',
+    ]);
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toHaveLength(2 * 1024 * 1024);
+  });
+
+  it("explains a command timeout instead of returning empty stderr", () => {
+    const result = runCommand([process.execPath, "-e", "setTimeout(() => {}, 5000)"], 150);
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/timed out|ETIMEDOUT/i);
+  });
 });

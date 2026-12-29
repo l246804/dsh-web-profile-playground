@@ -7,7 +7,7 @@ import { z } from "zod";
 
 import type { ResolvedPlaygroundConfig } from "./config.ts";
 import { ScenarioError } from "./errors.ts";
-import { SeedFields } from "./seed.ts";
+import { SeedSchemaShape } from "./seed.ts";
 
 export const ScenarioStepSchema = z.strictObject({
   text: z.string().min(1),
@@ -19,8 +19,8 @@ export const ScenarioSchema = z.strictObject({
   id: z.string().regex(/^[a-z0-9-]+$/, "id must use lowercase letters, digits and hyphens"),
   steps: z.array(ScenarioStepSchema).min(1),
   rubric: z.string().min(1),
-  targets: z.array(z.string()).optional(),
-  ...SeedFields.shape,
+  targets: z.array(z.string().min(1)).min(1).optional(),
+  ...SeedSchemaShape,
 });
 export type Scenario = z.infer<typeof ScenarioSchema>;
 

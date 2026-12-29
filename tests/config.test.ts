@@ -233,6 +233,32 @@ describe("parsePlaygroundConfig", () => {
       expect(error.message).toContain("target");
     }
   });
+
+  it("rejects empty target names and forbidden or escaping seed files at parse time", () => {
+    expect(() =>
+      parsePlaygroundConfig(
+        { runtime: { containerCommand: ["docker"] }, targets: { "": {} } },
+        "/repo/playground.config.ts",
+      ),
+    ).toThrow(ConfigError);
+    expect(() =>
+      parsePlaygroundConfig(
+        {
+          runtime: { containerCommand: ["docker"] },
+          targets: { dev: { profileHome: { files: { "./package.json": "{}" } } } },
+        },
+        "/repo/playground.config.ts",
+      ),
+    ).toThrow(ConfigError);
+  });
+
+  it("returns null in optional mode when no config file exists, but fails when --config is explicit", async () => {
+    const dir = makeTempDir();
+    await expect(loadPlaygroundConfig({ cwd: dir, optional: true })).resolves.toBeNull();
+    await expect(
+      loadPlaygroundConfig({ cwd: dir, configFile: "missing.config.ts", optional: true }),
+    ).rejects.toBeInstanceOf(ConfigError);
+  });
 });
 
 describe("loadPlaygroundConfig", () => {

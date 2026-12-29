@@ -2,14 +2,14 @@ import { createHash } from "node:crypto";
 import {
   chmodSync,
   copyFileSync,
-  cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
@@ -26,7 +26,7 @@ import {
   type ContainerMount,
 } from "./container.ts";
 import { ConfigError, EnvironmentError, StartFailedError, UsageError } from "./errors.ts";
-import { currentImageTag, imageProblems } from "./image.ts";
+import { currentImageTag, dshVersion, imageProblems, imageTag } from "./image.ts";
 import type { LoadedScenario } from "./scenario.ts";
 import {
   mergeSeeds,
@@ -78,9 +78,59 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
 }
 
-/** Prefix validation: a seed may only write inside the worker it is seeded into. */
-function inside(root: string, relativePath: string): string {
-  if (isAbsolute(relativePath)) throw new ConfigError(`path must be relative: ${relativePath}`);
+/** A pre-validated run plan. Once built, the start phase trusts its values and never re-checks config. */
+interface PreparedRunPlan {
+  seed: MergedSeed;
+  image: string;
+  env: Record<string, string>;
+  mounts: ContainerMount[];
+}
+
+/** Validate and resolve every config-derived input before stopping containers or moving directories. */
+function buildRunPlan(
+  config: ResolvedPlaygroundConfig,
+  target: string,
+  scenario: LoadedScenario | null,
+): PreparedRunPlan {
+  const targetSeed = config.targets[target];
+  if (!Object.hasOwn(config.targets, target) || targetSeed === undefined) {
+    throw new UsageError(
+      `unknown target "${target}"; targets: ${Object.keys(config.targets).join(", ")}`,
+    );
+  }
+  if (scenario?.targets && !scenario.targets.includes(target)) {
+    throw new UsageError(`scenario ${scenario.id} does not apply to target ${target}`);
+  }
+  const seed = mergeSeeds(targetSeed, scenario ?? undefined);
+  const env = resolveSeedEnv(seed.env);
+
+  for (const packagePath of seed.profile.packages) {
+    const full = resolve(config.configDir, packagePath);
+    if (!existsSync(full) || !lstatSync(full).isFile()) {
+      throw new ConfigError(`profile package does not exist: ${packagePath}`);
+    }
+  }
+  for (const root of [seed.workspace, seed.dshHome, seed.home, seed.profileHome]) {
+    for (const asset of Object.values(root.assets)) {
+      const source = typeof asset === "string" ? asset : asset.source;
+      resolveExistingSource(config.configDir, source, "seed asset");
+    }
+  }
+  const mounts: ContainerMount[] = seed.mounts.map((mount) => ({
+    source: resolveExistingSource(config.configDir, mount.source, "mount source"),
+    target: mount.target,
+    readonly: mount.readonly ?? true,
+  }));
+
+  const version = dshVersion();
+  const problems = imageProblems(config.runtime.containerCommand, version);
+  if (problems.length > 0) throw new EnvironmentError(problems.join("; "));
+
+  return { seed, image: imageTag(version), env, mounts };
+}
+
+/** Prefix check applied at file-write time as filesystem safety, not config re-validation. */
+function destinationInside(root: string, relativePath: string): string {
   const full = resolve(root, relativePath);
   const rel = relative(root, full);
   if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
@@ -89,10 +139,11 @@ function inside(root: string, relativePath: string): string {
   return full;
 }
 
-/** Resolve a seed asset or mount source relative to configDir, refusing broad system roots. */
+/** Resolve an asset or mount source relative to configDir, refusing broad system roots. */
 function resolveSourcePath(configDir: string, source: string): string {
-  if (isAbsolute(source))
+  if (isAbsolute(source)) {
     throw new ConfigError(`asset or mount source must be relative: ${source}`);
+  }
   const full = resolve(configDir, source);
   if (full === "/" || full === configDir) {
     throw new ConfigError(`source is too broad to seed or mount: ${source}`);
@@ -100,49 +151,71 @@ function resolveSourcePath(configDir: string, source: string): string {
   return full;
 }
 
+function resolveExistingSource(configDir: string, source: string, kind: string): string {
+  const full = resolveSourcePath(configDir, source);
+  if (!existsSync(full)) throw new ConfigError(`${kind} does not exist: ${source}`);
+  return full;
+}
+
 function makeReadOnly(target: string): void {
-  const stats = statSync(target);
+  const stats = lstatSync(target);
+  if (stats.isSymbolicLink()) return;
   if (!stats.isDirectory()) {
     chmodSync(target, 0o444);
     return;
   }
   for (const entry of readdirSync(target, { recursive: true })) {
     const path = join(target, String(entry));
-    chmodSync(path, statSync(path).isDirectory() ? 0o555 : 0o444);
+    const entryStat = lstatSync(path);
+    if (entryStat.isSymbolicLink()) continue;
+    chmodSync(path, entryStat.isDirectory() ? 0o555 : 0o444);
   }
   chmodSync(target, 0o555);
 }
 
-function applyFileSeed(
-  config: ResolvedPlaygroundConfig,
-  seed: NormalizedFileSeed,
-  root: string,
-  forbiddenPaths: readonly string[],
-): void {
-  for (const forbidden of forbiddenPaths) {
-    if (Object.hasOwn(seed.files, forbidden) || Object.hasOwn(seed.assets, forbidden)) {
-      throw new ConfigError(
-        forbidden === "cordis.patch.yml"
-          ? `seed writes "${forbidden}" directly; use profile.patch to configure patch rows instead`
-          : `seed writes "${forbidden}" directly; use profile.packages to install profile packages instead`,
-      );
-    }
+function makeTreeWritable(target: string): void {
+  if (!existsSync(target)) return;
+  const stats = lstatSync(target);
+  if (stats.isSymbolicLink()) return;
+  chmodSync(target, stats.isDirectory() ? 0o755 : 0o644);
+  if (!stats.isDirectory()) return;
+  for (const entry of readdirSync(target)) {
+    makeTreeWritable(join(target, entry));
   }
+}
+
+/**
+ * Copy a file or directory tree with symlinks dereferenced to real content on every
+ * supported Node version (Node 24's cpSync ignores dereference for nested symlinks).
+ */
+function copyDereferenced(source: string, target: string, seen = new Set<string>()): void {
+  const real = realpathSync(source);
+  if (seen.has(real)) throw new ConfigError(`symlink cycle in source: ${source}`);
+  const nextSeen = new Set(seen).add(real);
+  const stat = lstatSync(real);
+  if (stat.isDirectory()) {
+    mkdirSync(target, { recursive: true });
+    for (const entry of readdirSync(real)) {
+      copyDereferenced(join(real, entry), join(target, entry), nextSeen);
+    }
+    return;
+  }
+  mkdirSync(dirname(target), { recursive: true });
+  copyFileSync(real, target);
+}
+
+function applyFileSeed(configDir: string, seed: NormalizedFileSeed, root: string): void {
   for (const [name, content] of Object.entries(seed.files)) {
-    const target = inside(root, name);
-    if (existsSync(target)) throw new ConfigError(`seed file already exists: ${name}`);
+    const target = destinationInside(root, name);
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, content, "utf8");
   }
   for (const [name, asset] of Object.entries(seed.assets)) {
     const spec = typeof asset === "string" ? { source: asset } : asset;
-    const target = inside(root, name);
-    const source = resolveSourcePath(config.configDir, spec.source);
-    if (!existsSync(source)) throw new ConfigError(`seed asset does not exist: ${spec.source}`);
-    if (existsSync(target)) throw new ConfigError(`seed file already exists: ${name}`);
+    const target = destinationInside(root, name);
+    const source = resolveSourcePath(configDir, spec.source);
     mkdirSync(dirname(target), { recursive: true });
-    if (statSync(source).isDirectory()) cpSync(source, target, { recursive: true });
-    else copyFileSync(source, target);
+    copyDereferenced(source, target);
     if (spec.readonly === true) makeReadOnly(target);
   }
 }
@@ -156,9 +229,9 @@ export function seedWorkspace(
   seed: MergedSeed,
   paths: WorkerPaths,
 ): void {
-  applyFileSeed(config, seed.workspace, paths.workspace, []);
-  applyFileSeed(config, seed.home, paths.home, []);
-  applyFileSeed(config, seed.dshHome, paths.dshHome, ["cordis.patch.yml"]);
+  applyFileSeed(config.configDir, seed.workspace, paths.workspace);
+  applyFileSeed(config.configDir, seed.home, paths.home);
+  applyFileSeed(config.configDir, seed.dshHome, paths.dshHome);
 }
 
 export function seedProfileHomeFiles(
@@ -166,7 +239,7 @@ export function seedProfileHomeFiles(
   seed: MergedSeed,
   paths: WorkerPaths,
 ): void {
-  applyFileSeed(config, seed.profileHome, paths.profileHome, ["cordis.patch.yml", "package.json"]);
+  applyFileSeed(config.configDir, seed.profileHome, paths.profileHome);
 }
 
 /**
@@ -179,14 +252,13 @@ export function seedProfile(
   config: ResolvedPlaygroundConfig,
   seed: MergedSeed,
   paths: WorkerPaths,
+  image = currentImageTag(),
 ): void {
   const profilePatchFile = join(paths.profileHome, "cordis.patch.yml");
   const packageStoreDir = join(paths.dshHome, ".playground-packages");
   const containerPackagePaths: string[] = [];
   for (const packagePath of seed.profile.packages) {
     const resolved = resolve(config.configDir, packagePath);
-    if (!existsSync(resolved))
-      throw new ConfigError(`profile package does not exist: ${packagePath}`);
     const hash = createHash("sha256").update(readFileSync(resolved)).digest("hex");
     mkdirSync(packageStoreDir, { recursive: true });
     const stagedName = `${basename(packagePath, ".tgz")}-${hash.slice(0, 12)}.tgz`;
@@ -201,7 +273,7 @@ export function seedProfile(
       (target) => `dsh plugin --profile ${WORKER_PROFILE_NAME} add ${shellQuote(target)}`,
     ),
   ];
-  runSetupContainer(config, paths, commands.join(" && "));
+  runSetupContainer(config, paths, image, commands.join(" && "));
 
   const layers = patchLayersFor(seed.profile.patch);
   if (layers.profile.length > 0) {
@@ -225,12 +297,13 @@ function shellQuote(value: string): string {
 function runSetupContainer(
   config: ResolvedPlaygroundConfig,
   paths: WorkerPaths,
+  image: string,
   script: string,
 ): void {
   const name = `${containerName(paths.key)}-setup`;
   const spec = containerSpec({
     key: paths.key,
-    image: currentImageTag(),
+    image,
     paths,
     networkMode: config.runtime.networkMode,
     hostPort: 0,
@@ -251,17 +324,6 @@ function runSetupContainer(
   }
 }
 
-export function resolveSeedMounts(
-  config: ResolvedPlaygroundConfig,
-  seed: MergedSeed,
-): ContainerMount[] {
-  return seed.mounts.map((mount) => {
-    const source = resolveSourcePath(config.configDir, mount.source);
-    if (!existsSync(source)) throw new ConfigError(`mount source does not exist: ${mount.source}`);
-    return { source, target: mount.target, readonly: mount.readonly ?? true };
-  });
-}
-
 export function findDshUrl(log: string): string | null {
   const found = log.match(/dsh web:\s*(http:\/\/\S+)/)?.[1];
   return found ?? null;
@@ -274,12 +336,19 @@ export function normalizeDshUrl(value: string, hostPort: number): string {
   return url.toString();
 }
 
-/** Extract startup warnings (such as failed plugin entries) from container logs. */
+/**
+ * Extract startup warnings and failed/pending plugin activation lines from container logs.
+ * DSH prints `dsh: warning: N entries did not activate` followed by `<id> (<name>): <detail>` lines.
+ */
 export function extractStartupWarnings(log: string): string[] {
   const warnings: string[] = [];
   for (const line of log.split(/\r?\n/)) {
+    if (/^\s/.test(line)) continue;
     const trimmed = line.trim();
-    if (trimmed.startsWith("dsh: warning:") || /^\S+\s+\([^)]+\):\s*Error:/.test(trimmed)) {
+    if (
+      trimmed.startsWith("dsh: warning:") ||
+      /^[^\s(][^():\n]*\s\([^()\n]+\):\s*(?:failed\b|Error\b|\w*Error\b|pending\b)/.test(trimmed)
+    ) {
       warnings.push(trimmed);
     }
   }
@@ -328,7 +397,35 @@ export async function waitForHttpReady(
   return false;
 }
 
-export async function waitForUrl(
+/**
+ * Merge `docker logs` stdout and stderr lines using their `--timestamps` prefix so
+ * `web.log` keeps chronological order instead of grouping all stdout before all stderr.
+ */
+function combineLogStreams(stdout: string, stderr: string): string {
+  const parseLines = (text: string) =>
+    text
+      .split("\n")
+      .filter((line) => line !== "")
+      .map((line) => {
+        const match = line.match(/^(\d{4}-\d{2}-\d{2}T\S+)\s+(.*)$/);
+        return match
+          ? { ts: match[1] ?? "", text: match[2] ?? "", stamped: true }
+          : { ts: "", text: line, stamped: false };
+      });
+  const out = parseLines(stdout);
+  const err = parseLines(stderr);
+  const all = [...out, ...err];
+  if (all.length === 0 || all.some((item) => !item.stamped)) {
+    return `${stdout}${stderr}`;
+  }
+  return all
+    .map((item, index) => ({ ...item, index }))
+    .sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : a.index - b.index))
+    .map((item) => item.text)
+    .join("\n");
+}
+
+async function waitForUrl(
   command: string[],
   name: string,
   logFile: string,
@@ -338,12 +435,12 @@ export async function waitForUrl(
   const deadline = Date.now() + timeoutMs;
   let log = "";
   while (Date.now() < deadline) {
-    const logs = runCommand([...command, "logs", name], 15_000);
-    log = `${logs.stdout}${logs.stderr}`;
+    const logs = runCommand([...command, "logs", "--timestamps", name], 15_000);
+    log = combineLogStreams(logs.stdout, logs.stderr);
     const found = findDshUrl(log);
     if (found !== null) {
       const url = normalizeDshUrl(found, hostPort);
-      writeFileSync(logFile, `${log}\n`);
+      writeFileSync(logFile, `${log.trimEnd()}\n`);
       const remaining = Math.max(0, deadline - Date.now());
       if (await waitForHttpReady(url, remaining)) return url;
       throw new StartFailedError(
@@ -352,12 +449,12 @@ export async function waitForUrl(
     }
     const running = runCommand([...command, "inspect", "-f", "{{.State.Running}}", name]);
     if (running.status !== 0 || running.stdout.trim() !== "true") {
-      writeFileSync(logFile, `${log}\n`);
+      writeFileSync(logFile, `${log.trimEnd()}\n`);
       throw new StartFailedError(`container ${name} exited before reporting a URL: ${log.trim()}`);
     }
     await sleep(POLL_MS);
   }
-  writeFileSync(logFile, `${log}\n`);
+  writeFileSync(logFile, `${log.trimEnd()}\n`);
   throw new StartFailedError(
     `container ${name} did not report a URL in ${timeoutMs}ms: ${log.trim()}`,
   );
@@ -365,19 +462,19 @@ export async function waitForUrl(
 
 async function startContainer(
   config: ResolvedPlaygroundConfig,
+  plan: PreparedRunPlan,
   paths: WorkerPaths,
   hostPort: number,
   timeoutMs: number,
-  seed: MergedSeed,
 ): Promise<string> {
   const spec = containerSpec({
     key: paths.key,
-    image: currentImageTag(),
+    image: plan.image,
     paths,
     networkMode: config.runtime.networkMode,
     hostPort,
-    extraMounts: resolveSeedMounts(config, seed),
-    extraEnv: resolveSeedEnv(seed.env),
+    extraMounts: plan.mounts,
+    extraEnv: plan.env,
   });
   try {
     const result = runCommand(
@@ -403,65 +500,84 @@ async function startContainer(
 /**
  * Move a worker directory out of the way instead of deleting it: reset keeps the evidence.
  * Returns the archive path, or null when there was no directory to archive.
+ * Only a cross-device rename (EXDEV) falls back to copy and remove.
  */
 export function archiveWorkerDir(stateDir: string, key: string, paths: WorkerPaths): string | null {
   if (!existsSync(paths.root)) return null;
   mkdirSync(join(stateDir, "archive"), { recursive: true });
-  const archiveDir = join(
-    stateDir,
-    "archive",
-    `${key}-${new Date().toISOString().replaceAll(":", "-")}-${process.pid}`,
-  );
+  const stamp = new Date().toISOString().replaceAll(":", "-");
+  const archiveDir = join(stateDir, "archive", `${key}-${stamp}-${process.pid}`);
   try {
     renameSync(paths.root, archiveDir);
-  } catch {
-    cpSync(paths.root, archiveDir, { recursive: true });
-    rmSync(paths.root, { recursive: true, force: true });
+  } catch (error) {
+    if (!(error instanceof Error) || (error as NodeJS.ErrnoException).code !== "EXDEV") {
+      throw error;
+    }
+    copyDereferenced(paths.root, archiveDir);
+    try {
+      rmSync(paths.root, { recursive: true, force: true });
+    } catch {
+      makeTreeWritable(paths.root);
+      rmSync(paths.root, { recursive: true, force: true });
+    }
   }
   return archiveDir;
 }
 
 export async function prepareWorker(options: PrepareWorkerOptions): Promise<PreparedWorker> {
   const { config, target, scenario = null, reset = false } = options;
-  if (!Object.hasOwn(config.targets, target)) {
-    throw new UsageError(
-      `unknown target "${target}"; targets: ${Object.keys(config.targets).join(", ")}`,
-    );
-  }
-  if (scenario?.targets && !scenario.targets.includes(target)) {
-    throw new UsageError(`scenario ${scenario.id} does not apply to target ${target}`);
-  }
-  const seed = mergeSeeds(config.targets[target], scenario ?? undefined);
-  const problems = imageProblems(config.runtime.containerCommand);
-  if (problems.length > 0) throw new EnvironmentError(problems.join("; "));
+  const plan = buildRunPlan(config, target, scenario);
+  const hostPort = options.hostPort ?? (await findFreePort());
 
   const key = workerKey(config.configFile, target, scenario?.id ?? null);
   const paths = workerPaths(config.runtime.stateDir, key);
   const name = containerName(key);
   const release = acquireLock(paths);
+
+  const onInterrupt = (signal: "SIGINT" | "SIGTERM") => () => {
+    try {
+      stopContainer(config.runtime.containerCommand, name);
+    } catch {
+      // Best effort during shutdown; process exit still releases the SQLite lock.
+    }
+    if (existsSync(paths.stateFile)) {
+      try {
+        markFailed(paths, `interrupted by ${signal}`);
+      } catch {
+        // Preserve exit path even if state already moved on.
+      }
+    }
+    process.exit(signal === "SIGINT" ? 130 : 143);
+  };
+  const handleSigint = onInterrupt("SIGINT");
+  const handleSigterm = onInterrupt("SIGTERM");
+  process.on("SIGINT", handleSigint);
+  process.on("SIGTERM", handleSigterm);
+
   try {
     const existing = readWorkerState(paths);
     if (existing !== null && !reset) {
       throw new UsageError(`worker ${key} exists (${existing.status}); use --reset to rebuild`);
     }
-    let archiveDir: string | undefined;
-    if (reset) {
-      stopContainer(config.runtime.containerCommand, name);
-      archiveDir = archiveWorkerDir(config.runtime.stateDir, key, paths) ?? undefined;
+    if (existing === null && !reset && existsSync(paths.root)) {
+      throw new UsageError(`worker ${key} already exists; use --reset to rebuild`);
     }
+
     stopContainer(config.runtime.containerCommand, name);
+    const archiveDir = reset
+      ? (archiveWorkerDir(config.runtime.stateDir, key, paths) ?? undefined)
+      : undefined;
 
     startWorker(paths, { target, scenarioId: scenario?.id ?? null });
     try {
-      seedWorkspace(config, seed, paths);
-      seedProfile(config, seed, paths);
-      const hostPort = options.hostPort ?? (await findFreePort());
+      seedWorkspace(config, plan.seed, paths);
+      seedProfile(config, plan.seed, paths, plan.image);
       const url = await startContainer(
         config,
+        plan,
         paths,
         hostPort,
         options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-        seed,
       );
       const warnings = extractStartupWarnings(readFileSync(paths.logFile, "utf8"));
       const state = markRunning(paths, url);
@@ -483,6 +599,8 @@ export async function prepareWorker(options: PrepareWorkerOptions): Promise<Prep
       throw error;
     }
   } finally {
+    process.off("SIGINT", handleSigint);
+    process.off("SIGTERM", handleSigterm);
     release();
   }
 }

@@ -13,6 +13,7 @@ import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 
 import { containerName, WORKER_PROFILE_NAME } from "./container.ts";
+import { ConfigError, UsageError } from "./errors.ts";
 
 /** The state file format version. Bump it when the shape changes. */
 export const WORKER_STATE_VERSION = 1;
@@ -75,7 +76,7 @@ export function workerKey(configFile: string, target: string, scenarioId: string
     .update("\0")
     .update(target)
     .update("\0")
-    .update(scenarioId ?? "preview")
+    .update(scenarioId ?? "")
     .digest("hex")
     .slice(0, 12);
 }
@@ -124,10 +125,17 @@ export function writeWorkerState(paths: WorkerPaths, state: WorkerState): void {
   renameSync(temporary, paths.stateFile);
 }
 
-/** Read the state of one worker. Returns null when the worker was never started. */
+/** Read the state of one worker. Returns null when the worker has no state file. */
 export function readWorkerState(paths: WorkerPaths): WorkerState | null {
   if (!existsSync(paths.stateFile)) return null;
-  return WorkerStateSchema.parse(JSON.parse(readFileSync(paths.stateFile, "utf8")));
+  try {
+    return WorkerStateSchema.parse(JSON.parse(readFileSync(paths.stateFile, "utf8")));
+  } catch (error) {
+    throw new ConfigError(
+      `invalid worker state file ${paths.stateFile}: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
 }
 
 /** Every worker state under stateDir, ordered by key. */
@@ -175,13 +183,9 @@ export interface WorkerIdentity {
  */
 export function startWorker(paths: WorkerPaths, identity: WorkerIdentity): WorkerState {
   const existing = readWorkerState(paths);
-  if (existing !== null) {
-    throw new Error(
-      `worker ${paths.key} already exists (${existing.status}); use --reset to rebuild it`,
-    );
-  }
-  if (existsSync(paths.root)) {
-    throw new Error(`worker ${paths.key} already exists; use --reset to rebuild it`);
+  if (existing !== null || existsSync(paths.root)) {
+    const status = existing !== null ? ` (${existing.status})` : "";
+    throw new UsageError(`worker ${paths.key}${status} already exists; use --reset to rebuild it`);
   }
   for (const directory of [
     paths.home,

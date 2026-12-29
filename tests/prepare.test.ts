@@ -1,10 +1,24 @@
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { parsePlaygroundConfig } from "../src/config.ts";
+import { ConfigError } from "../src/errors.ts";
 import {
   archiveWorkerDir,
   extractStartupWarnings,
@@ -29,8 +43,20 @@ function tempDir(): string {
   return dir;
 }
 
+function forceRemove(target: string): void {
+  const stat = lstatSync(target, { throwIfNoEntry: false });
+  if (stat === undefined) return;
+  if (stat.isDirectory()) {
+    chmodSync(target, 0o755);
+    for (const entry of readdirSync(target)) forceRemove(join(target, entry));
+    rmdirSync(target);
+    return;
+  }
+  rmSync(target, { force: true });
+}
+
 afterEach(() => {
-  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  for (const dir of tempDirs.splice(0)) forceRemove(dir);
 });
 
 function writeExecutable(file: string, content: string): string {
@@ -192,26 +218,43 @@ describe("seedWorkspace", () => {
     );
   });
 
-  it("rejects a path that escapes the workspace root", () => {
+  it("dereferences symlinks inside readonly assets so host files never become read-only", () => {
     const dir = tempDir();
+    mkdirSync(join(dir, "tree"), { recursive: true });
+    writeFileSync(join(dir, "host-secret.txt"), "host content");
+    chmodSync(join(dir, "host-secret.txt"), 0o644);
+    symlinkSync(join(dir, "host-secret.txt"), join(dir, "tree", "link.txt"));
     const config = parsePlaygroundConfig(
-      { runtime: { containerCommand: ["docker"] }, targets: { baseline: {} } },
+      {
+        runtime: { containerCommand: ["docker"] },
+        targets: {
+          baseline: { workspace: { assets: { copied: { source: "tree", readonly: true } } } },
+        },
+      },
       join(dir, "playground.config.ts"),
     );
-    const scenario = parseScenario(
-      {
-        id: "s1",
-        steps: [{ text: "look" }],
-        rubric: "works",
-        workspace: { files: { "../escape": "x" } },
-      },
-      join(dir, "scenario.ts"),
-    );
     const paths = workerPaths(config.runtime.stateDir, "abc123");
-    startWorker(paths, { target: "baseline", scenarioId: "s1" });
+    startWorker(paths, { target: "baseline", scenarioId: null });
 
+    seedWorkspace(config, mergeSeeds(config.targets.baseline), paths);
+
+    expect(statSync(join(dir, "host-secret.txt")).mode & 0o777).toBe(0o644);
+    expect(statSync(join(paths.workspace, "copied", "link.txt")).mode & 0o777).toBe(0o444);
+    expect(readFileSync(join(paths.workspace, "copied", "link.txt"), "utf8")).toBe("host content");
+  });
+
+  it("rejects a path that escapes the workspace root when parsing the scenario", () => {
+    const dir = tempDir();
     expect(() =>
-      seedWorkspace(config, mergeSeeds(config.targets.baseline, scenario), paths),
+      parseScenario(
+        {
+          id: "s1",
+          steps: [{ text: "look" }],
+          rubric: "works",
+          workspace: { files: { "../escape": "x" } },
+        },
+        join(dir, "scenario.ts"),
+      ),
     ).toThrow(/escapes/);
     expect(existsSync(join(dir, "escape"))).toBe(false);
   });
@@ -327,6 +370,26 @@ describe("archiveWorkerDir", () => {
     const stateDir = tempDir();
     expect(archiveWorkerDir(stateDir, "abc123", workerPaths(stateDir, "abc123"))).toBeNull();
   });
+
+  it("archives a tree containing read-only assets intact", () => {
+    const stateDir = tempDir();
+    const paths = workerPaths(stateDir, "abc123");
+    startWorker(paths, { target: "baseline", scenarioId: null });
+    writeFileSync(join(paths.workspace, "locked.txt"), "readonly evidence");
+    chmodSync(join(paths.workspace, "locked.txt"), 0o444);
+    chmodSync(paths.workspace, 0o555);
+
+    const archived = archiveWorkerDir(stateDir, "abc123", paths);
+
+    expect(archived).not.toBeNull();
+    expect(
+      readFileSync(
+        join(archived ?? "", "documents", "deepseek-harness", "default-workspace", "locked.txt"),
+        "utf8",
+      ),
+    ).toBe("readonly evidence");
+    chmodSync(join(archived ?? "", "documents", "deepseek-harness", "default-workspace"), 0o755);
+  });
 });
 
 describe("dsh URL helpers", () => {
@@ -346,14 +409,18 @@ describe("dsh URL helpers", () => {
   it("collects DSH startup warnings and failed plugin activation lines", () => {
     const log = [
       "dsh: initialized profile web",
-      "dsh: warning: 1 entry did not activate",
+      "dsh: warning: 2 entries did not activate",
       'team-review-toolkit (team-review-toolkit): Error: cannot get property "tools" without inject',
+      "broken-import (pkg-broken): failed to import: ModuleNotFoundError: Cannot find package 'pkg-broken'",
+      "waiting-plugin (pkg-waiting): pending (waiting for service: tools)",
       "    at new apply (file:///dsh/home/index.js:10:7)",
       "dsh web: http://10.0.0.5:8080/?token=abc",
     ].join("\n");
     expect(extractStartupWarnings(log)).toEqual([
-      "dsh: warning: 1 entry did not activate",
+      "dsh: warning: 2 entries did not activate",
       'team-review-toolkit (team-review-toolkit): Error: cannot get property "tools" without inject',
+      "broken-import (pkg-broken): failed to import: ModuleNotFoundError: Cannot find package 'pkg-broken'",
+      "waiting-plugin (pkg-waiting): pending (waiting for service: tools)",
     ]);
   });
 });
@@ -380,6 +447,56 @@ describe("waitForHttpReady", () => {
       throw new Error("connection refused");
     }) as unknown as typeof fetch;
     expect(await waitForHttpReady("http://127.0.0.1:1/", 60, fetchImpl)).toBe(false);
+  });
+
+  it("merges docker logs stdout and stderr by --timestamps so warnings precede the URL line", async () => {
+    const dir = tempDir();
+    const logsScript =
+      `if (args[0] === "logs") { ` +
+      `if (args.includes("--timestamps")) { ` +
+      `process.stdout.write("2026-12-29T10:00:05.000Z dsh web: http://172.17.0.5:8080/?token=abc\\n"); ` +
+      `process.stderr.write("2026-12-29T10:00:04.000Z dsh: warning: 1 entry did not activate\\n2026-12-29T10:00:04.500Z broken (pkg-broken): failed to import: ModuleNotFoundError\\n"); ` +
+      `} process.exit(0); }`;
+    const dockerCode = fakeDockerScript().replace(
+      /if \(args\[0\] === "logs"\)[^\n]+\n/,
+      `${logsScript}\n`,
+    );
+    const fakeDocker = writeExecutable(join(dir, "fake-docker"), dockerCode);
+    const server = createServer((_req, res) => {
+      res.statusCode = 200;
+      res.end("ok");
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const addr = server.address();
+    const port = typeof addr === "object" && addr !== null ? addr.port : 0;
+    const config = parsePlaygroundConfig(
+      { runtime: { containerCommand: [fakeDocker], stateDir: "state" }, targets: { baseline: {} } },
+      join(dir, "playground.config.ts"),
+    );
+    const prevPath = process.env.PATH;
+    const prevDsh = process.env.DSH_BIN;
+    process.env.PATH = `${dir}:${prevPath ?? ""}`;
+    process.env.DSH_BIN = writeFakeDsh(dir, join(dir, "dsh-calls.log"));
+    try {
+      const result = await prepareWorker({
+        config,
+        target: "baseline",
+        hostPort: port,
+        timeoutMs: 3000,
+      });
+      const logLines = readFileSync(result.paths.logFile, "utf8").trim().split("\n");
+      expect(logLines[0]).toBe("dsh: warning: 1 entry did not activate");
+      expect(logLines[2]).toContain("dsh web:");
+      expect(result.warnings).toEqual([
+        "dsh: warning: 1 entry did not activate",
+        "broken (pkg-broken): failed to import: ModuleNotFoundError",
+      ]);
+    } finally {
+      process.env.PATH = prevPath ?? "";
+      if (prevDsh === undefined) delete process.env.DSH_BIN;
+      else process.env.DSH_BIN = prevDsh;
+      await new Promise<void>((r) => server.close(() => r()));
+    }
   });
 });
 
@@ -447,5 +564,106 @@ describe("prepareWorker with a fake container command", () => {
       else process.env.DSH_BIN = previousDshBin;
       await new Promise<void>((resolvePromise) => server.close(() => resolvePromise()));
     }
+  });
+
+  it("validates sources, packages and env variables before touching containers or archiving", async () => {
+    const dir = tempDir();
+    const logFile = join(dir, "docker-calls.log");
+    const fakeDocker = writeExecutable(
+      join(dir, "fake-docker"),
+      `#!/usr/bin/env node
+const fs = require("node:fs");
+fs.appendFileSync(${JSON.stringify(logFile)}, process.argv.slice(2).join(" ") + "\\n");
+process.exit(0);
+`,
+    );
+    writeFileSync(join(dir, "playground.config.mjs"), "export default {};\n");
+
+    const makeConfig = (targets: Record<string, unknown>) =>
+      parsePlaygroundConfig(
+        { runtime: { containerCommand: [fakeDocker], stateDir: "state" }, targets },
+        join(dir, "playground.config.ts"),
+      );
+
+    await expect(prepareWorker({ config: makeConfig({}), target: "missing" })).rejects.toThrow(
+      /unknown target/,
+    );
+
+    await expect(
+      prepareWorker({
+        config: makeConfig({ badAsset: { workspace: { assets: { "a.txt": "./missing.txt" } } } }),
+        target: "badAsset",
+      }),
+    ).rejects.toThrow(ConfigError);
+
+    await expect(
+      prepareWorker({
+        config: makeConfig({ badPkg: { profile: { packages: ["./missing.tgz"] } } }),
+        target: "badPkg",
+      }),
+    ).rejects.toThrow(ConfigError);
+
+    await expect(
+      prepareWorker({
+        config: makeConfig({
+          badEnv: { env: { MISSING_VAR: "${THIS_ENV_VAR_IS_DEFINITELY_NOT_SET_98765}" } },
+        }),
+        target: "badEnv",
+      }),
+    ).rejects.toThrow(ConfigError);
+
+    expect(existsSync(logFile)).toBe(false);
+
+    // A --reset with an invalid source must not archive or stop an existing worker first.
+    const existing = await (async () => {
+      const fakeDockerFull = writeFakeDocker(dir);
+      const fakeDsh = writeFakeDsh(dir, join(dir, "dsh-calls.log"));
+      const server = createServer((_req, res) => {
+        res.statusCode = 200;
+        res.end("ok");
+      });
+      await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+      const addr = server.address();
+      const port = typeof addr === "object" && addr !== null ? addr.port : 0;
+      const prevPath = process.env.PATH;
+      const prevDsh = process.env.DSH_BIN;
+      process.env.PATH = `${dir}:${prevPath ?? ""}`;
+      process.env.DSH_BIN = fakeDsh;
+      try {
+        const goodDocker = parsePlaygroundConfig(
+          {
+            runtime: { containerCommand: [fakeDockerFull], stateDir: "state" },
+            targets: { keep: {} },
+          },
+          join(dir, "playground.config.ts"),
+        );
+        const made = await prepareWorker({
+          config: goodDocker,
+          target: "keep",
+          hostPort: port,
+          timeoutMs: 5000,
+        });
+        writeFileSync(join(made.paths.home, "evidence.txt"), "keep me");
+        return made;
+      } finally {
+        process.env.PATH = prevPath ?? "";
+        if (prevDsh === undefined) delete process.env.DSH_BIN;
+        else process.env.DSH_BIN = prevDsh;
+        await new Promise<void>((r) => server.close(() => r()));
+      }
+    })();
+
+    await expect(
+      prepareWorker({
+        config: makeConfig({
+          keep: { workspace: { assets: { "missing.txt": "./missing.txt" } } },
+        }),
+        target: "keep",
+        reset: true,
+      }),
+    ).rejects.toThrow(ConfigError);
+
+    expect(readFileSync(join(existing.paths.home, "evidence.txt"), "utf8")).toBe("keep me");
+    expect(existsSync(join(dir, "state", "archive"))).toBe(false);
   });
 });

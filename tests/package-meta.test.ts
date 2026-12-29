@@ -25,4 +25,10 @@ describe("satisfiesNodeEngine", () => {
   it("reads the range from package.json engines.node", () => {
     expect(NODE_ENGINE_RANGE).toBe("^24.22.3 || >=26.13.1");
   });
+
+  it("follows semver prerelease rules for ranges with and without prerelease floors", () => {
+    expect(satisfiesNodeEngine("24.22.3-rc.1")).toBe(false);
+    expect(satisfiesNodeEngine("24.22.3-rc.1", ">=24.22.3-rc.1")).toBe(true);
+    expect(satisfiesNodeEngine("24.23.0-rc.1", "^24.22.3")).toBe(false);
+  });
 });

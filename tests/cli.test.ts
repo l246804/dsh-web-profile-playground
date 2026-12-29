@@ -279,4 +279,103 @@ describe("cli --json contract end to end", () => {
     expect((badJson.error as { code: string }).code).toBe("ENVIRONMENT");
     expect(Array.isArray((badJson.data as { checks: unknown[] }).checks)).toBe(true);
   }, 30_000);
+
+  it("returns one USAGE JSON line on stdout for argument errors even with --json", async () => {
+    const dir = tempDir();
+    const env = { ...process.env };
+
+    for (const args of [
+      ["prepare", "--json"],
+      ["frobnicate", "--json"],
+      ["list", "--json", "--jsoon"],
+      ["prepare", "--json", "--target"],
+      ["list", "--json", "extra-positional"],
+      ["image", "--json"],
+      ["image", "unknown-sub", "--json"],
+    ]) {
+      const result = await runCli(dir, env, args);
+      expect(result.status).toBe(1);
+      const parsed = oneJson(result.stdout);
+      expect(parsed.ok).toBe(false);
+      expect((parsed.error as { code: string }).code).toBe("USAGE");
+    }
+  }, 30_000);
+
+  it("prints help to stdout with exit 0 and without breaking --json when explicitly asked", async () => {
+    const dir = tempDir();
+    const result = await runCli(dir, process.env, ["list", "--help"]);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("Usage: dsh-playground list");
+    const rootHelp = await runCli(dir, process.env, ["--help"]);
+    expect(rootHelp.status).toBe(0);
+    expect(rootHelp.stdout).toContain("prepare");
+  }, 15_000);
+
+  it("runs doctor without a playground.config file and maps missing config on list to USAGE JSON", async () => {
+    const dir = tempDir();
+    const bin = writeFakeBinaries(dir);
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` };
+
+    const doctor = await runCli(dir, env, ["doctor", "--json"]);
+    expect(doctor.status).toBe(0);
+    expect(oneJson(doctor.stdout).ok).toBe(true);
+
+    const list = await runCli(dir, env, ["list", "--json"]);
+    expect(list.status).toBe(1);
+    const listJson = oneJson(list.stdout);
+    expect(listJson.ok).toBe(false);
+    expect(["USAGE", "CONFIG"]).toContain((listJson.error as { code: string }).code);
+  }, 30_000);
+
+  it("reports corrupt state.json as CONFIG in one line for list", async () => {
+    const dir = tempDir();
+    writeFileSync(
+      join(dir, "playground.config.mjs"),
+      `export default { runtime: { containerCommand: ["docker"], stateDir: "state" }, targets: { baseline: {} } };\n`,
+    );
+    mkdirSync(join(dir, "state", "abc123"), { recursive: true });
+    writeFileSync(join(dir, "state", "abc123", "state.json"), "{ broken json", "utf8");
+
+    const list = await runCli(dir, process.env, ["list", "--json"]);
+    expect(list.status).toBe(1);
+    const parsed = oneJson(list.stdout);
+    expect(parsed.ok).toBe(false);
+    expect((parsed.error as { code: string }).code).toBe("CONFIG");
+  }, 15_000);
+
+  it("stop --all stops remaining workers even when one state file is corrupt and reports CONFIG", async () => {
+    const dir = tempDir();
+    const bin = writeFakeBinaries(dir);
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` };
+    writeFileSync(
+      join(dir, "playground.config.mjs"),
+      `export default { runtime: { containerCommand: ["docker"], stateDir: "state" }, targets: { baseline: {} } };\n`,
+    );
+    for (const key of ["aaaa11112222", "bbbb33334444"]) {
+      mkdirSync(join(dir, "state", key), { recursive: true });
+    }
+    writeFileSync(join(dir, "state", "aaaa11112222", "state.json"), "{ broken json", "utf8");
+    writeFileSync(
+      join(dir, "state", "bbbb33334444", "state.json"),
+      JSON.stringify({
+        version: 1,
+        key: "bbbb33334444",
+        target: "baseline",
+        scenario: null,
+        status: "preparing",
+        containerName: "dsh-playground-bbbb33334444",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      }),
+      "utf8",
+    );
+
+    const res = await runCli(dir, env, ["stop", "--all", "--json"]);
+    expect(res.status).toBe(1);
+    expect((oneJson(res.stdout).error as { code: string }).code).toBe("CONFIG");
+    const other = JSON.parse(
+      readFileSync(join(dir, "state", "bbbb33334444", "state.json"), "utf8"),
+    );
+    expect(other.status).toBe("stopped");
+  }, 15_000);
 });

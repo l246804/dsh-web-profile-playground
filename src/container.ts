@@ -6,6 +6,9 @@ export const CONTAINER_PORT = 8080;
 /** The DSH profile managed by this playground. */
 export const WORKER_PROFILE_NAME = "web";
 
+/** Default container CLI used by doctor and image build when no config file is present. */
+export const DEFAULT_CONTAINER_COMMAND: readonly string[] = ["docker"];
+
 /** The only paths a worker container ever sees. Host paths never leak in. */
 const CONTAINER_DOCUMENTS = "/dsh/documents";
 export const CONTAINER_LAYOUT = {
@@ -177,13 +180,27 @@ export interface CommandResult {
  * Run a container CLI and report what happened. The argv starts with the binary, so a
  * configured command like ["nerdctl", "--namespace", "dsh-playground"] composes directly.
  */
+const MAX_BUFFER = 32 * 1024 * 1024;
+
 export function runCommand(argv: readonly string[], timeoutMs = 30_000): CommandResult {
   const [command, ...args] = argv;
   if (command === undefined) throw new Error("runCommand needs a command to run");
-  const result = spawnSync(command, args, { encoding: "utf8", timeout: timeoutMs });
+  const result = spawnSync(command, args, {
+    encoding: "utf8",
+    timeout: timeoutMs,
+    maxBuffer: MAX_BUFFER,
+  });
+  const timedOut =
+    result.error !== undefined && "code" in result.error && result.error.code === "ETIMEDOUT";
+  const stderr = [
+    result.stderr,
+    timedOut ? `command timed out after ${timeoutMs}ms` : result.error?.message,
+  ]
+    .filter((part) => part !== undefined && part !== "")
+    .join("\n");
   return {
     status: result.status ?? 1,
     stdout: result.stdout ?? "",
-    stderr: result.stderr ?? result.error?.message ?? "",
+    stderr,
   };
 }

@@ -1,8 +1,9 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { ConfigError } from "../src/errors.ts";
 import {
   acquireLock,
   listWorkerStates,
@@ -43,6 +44,10 @@ describe("workerKey", () => {
     const scenario = workerKey(CONFIG, "baseline", "s1");
 
     expect(preview).not.toBe(scenario);
+  });
+
+  it("never collides a manual preview with a scenario named preview", () => {
+    expect(workerKey(CONFIG, "baseline", null)).not.toBe(workerKey(CONFIG, "baseline", "preview"));
   });
 
   it("separates different targets and different scenarios", () => {
@@ -209,6 +214,14 @@ describe("worker state", () => {
     writeWorkerState(paths, state);
 
     expect(readWorkerState(paths)).toEqual(state);
+  });
+
+  it("wraps a corrupt state file in ConfigError so CLI reports a CONFIG exit 1", () => {
+    const paths = workerPaths(stateDir, "abc123");
+    startWorker(paths, { target: "baseline", scenarioId: "s1" });
+    writeFileSync(paths.stateFile, "{ not valid json", "utf8");
+
+    expect(() => readWorkerState(paths)).toThrow(ConfigError);
   });
 });
 

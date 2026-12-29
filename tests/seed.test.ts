@@ -121,6 +121,61 @@ describe("mergeSeeds", () => {
       ),
     ).toThrow(/mount target.*both the target and the scenario/);
   });
+
+  it("rejects duplicate mount targets within the same side", () => {
+    expect(() =>
+      mergeSeeds({
+        mounts: [
+          { source: "./a", target: "/dsh/native" },
+          { source: "./b", target: "/dsh/native" },
+        ],
+      }),
+    ).toThrow(/duplicate target/);
+  });
+
+  it("rejects dot, dot-dot, colon and nested mount targets", () => {
+    for (const target of ["/dsh/.", "/dsh/..", "/dsh/a:b", "/dsh/a/b", "/dsh/"]) {
+      expect(() => mergeSeeds({ mounts: [{ source: "./a", target }] })).toThrow(ConfigError);
+    }
+  });
+
+  it("normalizes ./ prefixes so direct patch and package.json bans and conflicts cannot be bypassed", () => {
+    expect(() => mergeSeeds({ dshHome: { files: { "./cordis.patch.yml": "x" } } })).toThrow(
+      ConfigError,
+    );
+    expect(() => mergeSeeds({ profileHome: { files: { "sub/../package.json": "{}" } } })).toThrow(
+      ConfigError,
+    );
+    expect(() =>
+      mergeSeeds(
+        { workspace: { files: { "a.txt": "1" } } },
+        { workspace: { files: { "./a.txt": "2" } } },
+      ),
+    ).toThrow(ConfigError);
+  });
+
+  it("rejects file and directory overlap within a root and across target/scenario", () => {
+    expect(() => mergeSeeds({ workspace: { files: { a: "file", "a/b.txt": "child" } } })).toThrow(
+      /overlap/,
+    );
+    expect(() =>
+      mergeSeeds(
+        { workspace: { files: { a: "file" } } },
+        { workspace: { assets: { "a/b": "x" } } },
+      ),
+    ).toThrow(/overlaps/);
+  });
+
+  it("resolves ${toString} and ${constructor} as missing host variables instead of Object.prototype functions", () => {
+    for (const ref of ["${toString}", "${constructor}"]) {
+      expect(() => resolveSeedEnv({ FOO: ref }, {})).toThrow(ConfigError);
+    }
+    expect(
+      resolveSeedEnv({ FOO: "${VAL}" }, Object.assign(Object.create(null), { VAL: "ok" })),
+    ).toEqual({
+      FOO: "ok",
+    });
+  });
 });
 
 describe("resolveSeedEnv", () => {
