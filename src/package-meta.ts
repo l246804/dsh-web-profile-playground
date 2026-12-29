@@ -17,20 +17,35 @@ function readPackageMeta(): PackageMeta {
   if (typeof raw.name !== "string" || typeof raw.version !== "string") {
     throw new Error(`invalid package.json metadata at ${url.pathname}`);
   }
-  const engines = raw.engines && typeof raw.engines === "object" ? raw.engines : {};
-  if (typeof engines.node !== "string" || engines.node === "") {
-    throw new Error(`package.json at ${url.pathname} is missing engines.node`);
+  const engines = raw.engines;
+  if (
+    typeof raw.description !== "string" ||
+    raw.description === "" ||
+    !raw.bin ||
+    typeof raw.bin !== "object" ||
+    !engines ||
+    typeof engines.node !== "string" ||
+    engines.node === ""
+  ) {
+    throw new Error(
+      `package.json at ${url.pathname} must define description, bin and engines.node`,
+    );
   }
   return {
     name: raw.name,
     version: raw.version,
-    description: typeof raw.description === "string" ? raw.description : "",
-    bin: raw.bin && typeof raw.bin === "object" ? raw.bin : {},
+    description: raw.description,
+    bin: raw.bin,
     engines,
   };
 }
 
 const meta = readPackageMeta();
+
+const primaryBin = Object.keys(meta.bin)[0];
+if (primaryBin === undefined) {
+  throw new Error("package.json bin map must declare at least one command");
+}
 
 /** npm package name from package.json. */
 export const PACKAGE_NAME = meta.name;
@@ -39,7 +54,7 @@ export const PACKAGE_VERSION = meta.version;
 /** Package description from package.json. */
 export const PACKAGE_DESCRIPTION = meta.description;
 /** Primary CLI binary name declared in package.json `bin`. */
-export const CLI_BIN_NAME = Object.keys(meta.bin)[0] ?? "dsh-playground";
+export const CLI_BIN_NAME = primaryBin;
 /** Node engine range from package.json `engines.node` (for example "^24.22.3 || >=26.13.1"). */
 export const NODE_ENGINE_RANGE = meta.engines.node;
 

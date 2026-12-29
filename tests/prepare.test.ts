@@ -25,7 +25,6 @@ import {
   findDshUrl,
   normalizeDshUrl,
   prepareWorker,
-  seedProfile,
   seedWorkspace,
   stopWorker,
   waitForHttpReady,
@@ -170,11 +169,13 @@ describe("seedWorkspace", () => {
     expect(readFileSync(join(paths.home, ".bashrc"), "utf8")).toBe("export TEST_HOME=1\n");
   });
 
-  it("seeds target workspace and home files even without a scenario", () => {
+  it("seeds target workspace, dshHome and profileHome files even without a scenario", async () => {
     const dir = tempDir();
+    const fakeDocker = writeFakeDocker(dir);
+    const fakeDsh = writeFakeDsh(dir, join(dir, "dsh-calls.log"));
     const config = parsePlaygroundConfig(
       {
-        runtime: { containerCommand: ["docker"] },
+        runtime: { containerCommand: [fakeDocker] },
         targets: {
           baseline: {
             workspace: { files: { "target.md": "from target" } },
@@ -185,36 +186,34 @@ describe("seedWorkspace", () => {
       },
       join(dir, "playground.config.ts"),
     );
-    const paths = workerPaths(config.runtime.stateDir, "abc123");
-    startWorker(paths, { target: "baseline", scenarioId: null });
-
-    const logFile = join(dir, "dsh-calls.log");
-    const fakeDocker = writeFakeDocker(dir);
-    const fakeDsh = writeFakeDsh(dir, logFile);
-    const dockerConfig = parsePlaygroundConfig(
-      {
-        runtime: { containerCommand: [fakeDocker], stateDir: config.runtime.stateDir },
-        targets: config.targets,
-      },
-      join(dir, "playground.config.ts"),
-    );
-    const dockerPaths = workerPaths(config.runtime.stateDir, "def456");
-    startWorker(dockerPaths, { target: "baseline", scenarioId: null });
+    const server = createServer((_req, res) => {
+      res.statusCode = 200;
+      res.end("ok");
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const addr = server.address();
+    const port = typeof addr === "object" && addr !== null ? addr.port : 0;
     const previous = process.env.DSH_BIN;
     process.env.DSH_BIN = fakeDsh;
     try {
-      seedProfile(dockerConfig, mergeSeeds(dockerConfig.targets.baseline), dockerPaths);
+      const result = await prepareWorker({
+        config,
+        target: "baseline",
+        hostPort: port,
+        timeoutMs: 3000,
+      });
+      expect(readFileSync(join(result.paths.workspace, "target.md"), "utf8")).toBe("from target");
+      expect(readFileSync(join(result.paths.dshHome, ".env"), "utf8")).toBe(
+        "DEEPSEEK_API_KEY=secret",
+      );
+      expect(readFileSync(join(result.paths.profileHome, "notes.txt"), "utf8")).toBe(
+        "profile note",
+      );
     } finally {
       if (previous === undefined) delete process.env.DSH_BIN;
       else process.env.DSH_BIN = previous;
+      await new Promise<void>((r) => server.close(() => r()));
     }
-
-    expect(readFileSync(join(dockerPaths.profileHome, "notes.txt"), "utf8")).toBe("profile note");
-
-    seedWorkspace(config, mergeSeeds(config.targets.baseline), paths);
-
-    expect(readFileSync(join(paths.workspace, "target.md"), "utf8")).toBe("from target");
-    expect(readFileSync(join(paths.dshHome, ".env"), "utf8")).toBe("DEEPSEEK_API_KEY=secret");
   });
 
   it("copies a directory asset recursively", () => {
@@ -280,8 +279,8 @@ describe("seedWorkspace", () => {
   });
 });
 
-describe("seedProfile", () => {
-  it("installs tarballs and writes the profile and home patch layers", () => {
+describe("profile setup and patch layers", () => {
+  it("installs tarballs and writes the profile and home patch layers via prepareWorker", async () => {
     const dir = tempDir();
     writeFileSync(join(dir, "plugin.tgz"), "fake tarball");
     const logFile = join(dir, "dsh-calls.log");
@@ -305,27 +304,39 @@ describe("seedProfile", () => {
       },
       join(dir, "playground.config.ts"),
     );
-    const paths = workerPaths(config.runtime.stateDir, "abc123");
-    startWorker(paths, { target: "baseline", scenarioId: null });
+    const server = createServer((_req, res) => {
+      res.statusCode = 200;
+      res.end("ok");
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const addr = server.address();
+    const port = typeof addr === "object" && addr !== null ? addr.port : 0;
     const previous = process.env.DSH_BIN;
     process.env.DSH_BIN = fakeDsh;
     try {
-      seedProfile(config, mergeSeeds(config.targets.baseline), paths);
+      const { paths } = await prepareWorker({
+        config,
+        target: "baseline",
+        hostPort: port,
+        timeoutMs: 3000,
+      });
+      const setupLog = readFileSync(logFile, "utf8");
+      expect(setupLog).toContain('"plugin","--profile","web","install"');
+      const homePatch = JSON.parse(readFileSync(join(paths.dshHome, "cordis.patch.yml"), "utf8"));
+      expect(homePatch.map((row: { id: string }) => row.id)).toEqual(["hmr", "client-hmr"]);
+
+      const profilePatch = JSON.parse(
+        readFileSync(join(paths.profileHome, "cordis.patch.yml"), "utf8"),
+      );
+      expect(profilePatch).toEqual([
+        { id: "workspace-controller", config: { documentsDirectory: "/custom" } },
+        { id: "agent-default-model", config: { model: "x" } },
+      ]);
     } finally {
       if (previous === undefined) delete process.env.DSH_BIN;
       else process.env.DSH_BIN = previous;
+      await new Promise<void>((r) => server.close(() => r()));
     }
-
-    const homePatch = JSON.parse(readFileSync(join(paths.dshHome, "cordis.patch.yml"), "utf8"));
-    expect(homePatch.map((row: { id: string }) => row.id)).toEqual(["hmr", "client-hmr"]);
-
-    const profilePatch = JSON.parse(
-      readFileSync(join(paths.profileHome, "cordis.patch.yml"), "utf8"),
-    );
-    expect(profilePatch).toEqual([
-      { id: "workspace-controller", config: { documentsDirectory: "/custom" } },
-      { id: "agent-default-model", config: { model: "x" } },
-    ]);
 
     const calls = readFileSync(logFile, "utf8")
       .trim()
@@ -341,7 +352,7 @@ describe("seedProfile", () => {
     ).toBe(true);
   });
 
-  it("keeps every isolation row in the home layer when the user does not override it", () => {
+  it("keeps every isolation row in the home layer when the user does not override it", async () => {
     const dir = tempDir();
     const logFile = join(dir, "dsh-calls.log");
     const fakeDsh = writeFakeDsh(dir, logFile);
@@ -350,23 +361,33 @@ describe("seedProfile", () => {
       { runtime: { containerCommand: [fakeDocker] }, targets: { baseline: {} } },
       join(dir, "playground.config.ts"),
     );
-    const paths = workerPaths(config.runtime.stateDir, "abc123");
-    startWorker(paths, { target: "baseline", scenarioId: null });
+    const server = createServer((_req, res) => {
+      res.statusCode = 200;
+      res.end("ok");
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const addr = server.address();
+    const port = typeof addr === "object" && addr !== null ? addr.port : 0;
     const previous = process.env.DSH_BIN;
     process.env.DSH_BIN = fakeDsh;
     try {
-      seedProfile(config, mergeSeeds(config.targets.baseline), paths);
+      const { paths } = await prepareWorker({
+        config,
+        target: "baseline",
+        hostPort: port,
+        timeoutMs: 3000,
+      });
+      const homePatch = JSON.parse(readFileSync(join(paths.dshHome, "cordis.patch.yml"), "utf8"));
+      expect(homePatch.map((row: { id: string }) => row.id)).toEqual([
+        "hmr",
+        "client-hmr",
+        "workspace-controller",
+      ]);
     } finally {
       if (previous === undefined) delete process.env.DSH_BIN;
       else process.env.DSH_BIN = previous;
+      await new Promise<void>((r) => server.close(() => r()));
     }
-
-    const homePatch = JSON.parse(readFileSync(join(paths.dshHome, "cordis.patch.yml"), "utf8"));
-    expect(homePatch.map((row: { id: string }) => row.id)).toEqual([
-      "hmr",
-      "client-hmr",
-      "workspace-controller",
-    ]);
   });
 });
 
@@ -575,9 +596,9 @@ describe("prepareWorker with a fake container command", () => {
       expect(existsSync(join(reset.paths.home, "sessions.json"))).toBe(false);
       expect(reset.state.status).toBe("running");
 
-      const stopped = stopWorker(config, reset.state.key);
+      const stopped = await stopWorker(config, reset.state.key);
       expect(stopped.status).toBe("stopped");
-      expect(stopWorker(config, reset.state.key).status).toBe("stopped");
+      expect((await stopWorker(config, reset.state.key)).status).toBe("stopped");
     } finally {
       process.env.PATH = previousPath;
       if (previousDshBin === undefined) delete process.env.DSH_BIN;
@@ -685,5 +706,114 @@ process.exit(0);
 
     expect(readFileSync(join(existing.paths.home, "evidence.txt"), "utf8")).toBe("keep me");
     expect(existsSync(join(dir, "state", "archive"))).toBe(false);
+  });
+
+  it("refuses --reset on a corrupt state.json and tells the user which directory to move manually", async () => {
+    const dir = tempDir();
+    const fakeDocker = writeFakeDocker(dir);
+    const fakeDsh = writeFakeDsh(dir, join(dir, "dsh-calls.log"));
+    const config = parsePlaygroundConfig(
+      { runtime: { containerCommand: [fakeDocker] }, targets: { dev: {} } },
+      join(dir, "playground.config.ts"),
+    );
+    const server = createServer((_req, res) => {
+      res.statusCode = 200;
+      res.end("ok");
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const addr = server.address();
+    const port = typeof addr === "object" && addr !== null ? addr.port : 0;
+    const prevDsh = process.env.DSH_BIN;
+    process.env.DSH_BIN = fakeDsh;
+    try {
+      const first = await prepareWorker({ config, target: "dev", hostPort: port, timeoutMs: 3000 });
+      writeFileSync(first.paths.stateFile, "{ broken json", "utf8");
+
+      await expect(
+        prepareWorker({ config, target: "dev", hostPort: port, timeoutMs: 3000, reset: true }),
+      ).rejects.toThrow(
+        new RegExp(`Move or remove ${first.paths.root.replaceAll("/", "\\/")} yourself`),
+      );
+      expect(readFileSync(first.paths.stateFile, "utf8")).toContain("broken json");
+      expect(existsSync(join(config.runtime.stateDir, "archive"))).toBe(false);
+    } finally {
+      if (prevDsh === undefined) delete process.env.DSH_BIN;
+      else process.env.DSH_BIN = prevDsh;
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
+
+  it("passes target env and extra mounts to the profile setup container and never publishes ports", async () => {
+    const dir = tempDir();
+    mkdirSync(join(dir, "team-skills"), { recursive: true });
+    const rawArgsFile = join(dir, "docker-argv.log");
+    const fakeDsh = writeFakeDsh(dir, join(dir, "dsh-calls.log"));
+    const dockerScript = `#!/usr/bin/env node
+const fs = require("node:fs");
+const { execFileSync } = require("node:child_process");
+const args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(rawArgsFile)}, JSON.stringify(args) + "\\n");
+if (args[0] === "--version") { console.log("Docker 99"); process.exit(0); }
+if (args[0] === "image") process.exit(0);
+if (args[0] === "run") {
+  const ep = args[args.indexOf("--entrypoint") + 1];
+  if (ep === "dsh" || ep === "pnpm") { console.log(ep === "dsh" ? "0.4.0" : "12.0.0"); process.exit(0); }
+  if (ep === "sh") {
+    const shArgs = args.slice(args.indexOf("-c") + 1);
+    const replaced = shArgs.map(s => s.replaceAll("dsh plugin", ${JSON.stringify(fakeDsh)} + " plugin"));
+    let dshHome = "";
+    for (let i = 0; i < args.length; i++) {
+      if (args[i] === "-v" && args[i + 1].endsWith(":/dsh/dsh-home:rw")) dshHome = args[i + 1].split(":")[0];
+    }
+    execFileSync("sh", ["-c", replaced[0]], { env: { ...process.env, DSH_HOME: dshHome }, stdio: "pipe" });
+    process.exit(0);
+  }
+  process.exit(0);
+}
+if (args[0] === "logs") { console.log("dsh web: http://127.0.0.1:8080/?token=x"); process.exit(0); }
+if (args[0] === "inspect") { console.log("true"); process.exit(0); }
+process.exit(0);
+`;
+    const fakeDocker = writeExecutable(join(dir, "fake-docker-setup-check"), dockerScript);
+    const config = parsePlaygroundConfig(
+      {
+        runtime: { containerCommand: [fakeDocker] },
+        targets: {
+          dev: {
+            env: { NPM_CONFIG_REGISTRY: "https://internal-registry.example" },
+            mounts: [{ source: "./team-skills", target: "/dsh/team-skills" }],
+          },
+        },
+      },
+      join(dir, "playground.config.ts"),
+    );
+    const server = createServer((_req, res) => {
+      res.statusCode = 200;
+      res.end("ok");
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const addr = server.address();
+    const port = typeof addr === "object" && addr !== null ? addr.port : 0;
+    const prevDsh = process.env.DSH_BIN;
+    process.env.DSH_BIN = fakeDsh;
+    try {
+      await prepareWorker({ config, target: "dev", hostPort: port, timeoutMs: 3000 });
+      const allArgs = readFileSync(rawArgsFile, "utf8")
+        .trim()
+        .split("\n")
+        .map((l) => JSON.parse(l) as string[]);
+      const setupArgv = allArgs.find(
+        (a) => a.includes("sh") && a.some((x) => x.includes("plugin")),
+      );
+      expect(setupArgv).toBeDefined();
+      const joined = setupArgv?.join(" ") ?? "";
+      expect(joined).toContain("NPM_CONFIG_REGISTRY=https://internal-registry.example");
+      expect(joined).toContain(":/dsh/team-skills:ro");
+      expect(joined).not.toContain("--publish");
+    } finally {
+      if (prevDsh === undefined) delete process.env.DSH_BIN;
+      else process.env.DSH_BIN = prevDsh;
+      await new Promise<void>((r) => server.close(() => r()));
+    }
   });
 });

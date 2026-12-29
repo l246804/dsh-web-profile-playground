@@ -285,38 +285,67 @@ describe("dockerRunArgs", () => {
 });
 
 describe("runCommand", () => {
-  it("reports the exit status, stdout and stderr of the command", () => {
-    const result = runCommand([
+  it("reports the exit status, stdout and stderr of the command", async () => {
+    const result = await runCommand([
       process.execPath,
       "-e",
       'process.stdout.write("out"); process.stderr.write("err"); process.exit(3);',
     ]);
 
-    expect(result).toEqual({ status: 3, stdout: "out", stderr: "err" });
+    expect(result).toEqual({ ok: false, status: 3, stdout: "out", stderr: "err" });
   });
 
-  it("reports a missing binary as a failure instead of throwing", () => {
-    const result = runCommand(["dsh-playground-command-that-does-not-exist"]);
+  it("reports a missing binary as a failure instead of throwing", async () => {
+    const result = await runCommand(["dsh-playground-command-that-does-not-exist"]);
 
+    expect(result.ok).toBe(false);
     expect(result.status).not.toBe(0);
     expect(result.stderr.length).toBeGreaterThan(0);
   });
 
-  it("captures output larger than the default 1 MiB child_process buffer", () => {
-    const result = runCommand([
+  it("captures output larger than the default 1 MiB child_process buffer", async () => {
+    const result = await runCommand([
       process.execPath,
       "-e",
       'process.stdout.write("x".repeat(2 * 1024 * 1024))',
     ]);
 
+    expect(result.ok).toBe(true);
     expect(result.status).toBe(0);
     expect(result.stdout).toHaveLength(2 * 1024 * 1024);
   });
 
-  it("explains a command timeout instead of returning empty stderr", () => {
-    const result = runCommand([process.execPath, "-e", "setTimeout(() => {}, 5000)"], 150);
+  it("kills a command on timeout and never reports success even if it traps SIGTERM", async () => {
+    const start = Date.now();
+    const result = await runCommand(
+      [
+        process.execPath,
+        "-e",
+        'process.on("SIGTERM", () => process.exit(0)); setTimeout(() => {}, 10000);',
+      ],
+      200,
+    );
 
+    expect(result.ok).toBe(false);
     expect(result.status).not.toBe(0);
-    expect(result.stderr).toMatch(/timed out|ETIMEDOUT/i);
+    expect(result.stderr).toMatch(/timed out/i);
+    expect(Date.now() - start).toBeLessThan(3000);
+  });
+
+  it("kills a command that ignores SIGTERM on timeout", async () => {
+    const start = Date.now();
+    const result = await runCommand(
+      [
+        process.execPath,
+        "-e",
+        'process.on("SIGTERM", () => {}); setTimeout(() => process.exit(0), 10000);',
+      ],
+      200,
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/timed out/i);
+    expect(Date.now() - start).toBeLessThan(3000);
   });
 });

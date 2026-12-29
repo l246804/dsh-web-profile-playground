@@ -26,8 +26,8 @@ export class ScenarioError extends PlaygroundError {
 }
 
 export class UsageError extends PlaygroundError {
-  constructor(message: string) {
-    super(message, "USAGE", 1);
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, "USAGE", 1, options);
     this.name = "UsageError";
   }
 }

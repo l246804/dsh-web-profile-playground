@@ -1,5 +1,5 @@
 import { statSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { globSync } from "tinyglobby";
@@ -112,33 +112,23 @@ export async function loadScenarioById(
   id: string,
 ): Promise<LoadedScenario> {
   const files = scenarioFiles(config);
-  const stem = (file: string): string => basename(file).replace(/\.[^.]+$/, "");
-  const named = files.filter((file) => stem(file) === id);
-  if (named.length > 0) {
-    const matches: LoadedScenario[] = [];
-    for (const file of named) {
-      const scenario = parseScenario(await importScenarioFile(file), file);
-      if (scenario.id === id) matches.push(scenario);
-    }
-    if (matches.length > 1) {
-      throw new ScenarioError(
-        `Duplicate scenario id "${id}" in ${matches[0]?.file ?? "unknown"} and ${matches[1]?.file ?? "unknown"}`,
-      );
-    }
-    if (matches.length === 1) {
-      const scenario = matches[0];
-      assertKnownTargets(scenario, config.targets);
-      return scenario;
-    }
-  }
+  let found: LoadedScenario | null = null;
+  const knownIds: string[] = [];
   for (const file of files) {
     const scenario = parseScenario(await importScenarioFile(file), file);
+    knownIds.push(scenario.id);
     if (scenario.id === id) {
       assertKnownTargets(scenario, config.targets);
-      return scenario;
+      if (found !== null) {
+        throw new ScenarioError(
+          `Duplicate scenario id "${id}" in ${found.file} and ${scenario.file}`,
+        );
+      }
+      found = scenario;
     }
   }
+  if (found !== null) return found;
   throw new ScenarioError(
-    `unknown scenario "${id}"; scenario files: ${files.map((file) => basename(file)).join(", ") || "none"}`,
+    `unknown scenario "${id}"; known scenarios: ${knownIds.join(", ") || "none"}`,
   );
 }

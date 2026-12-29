@@ -26,7 +26,7 @@ import {
   type ContainerMount,
 } from "./container.ts";
 import { ConfigError, EnvironmentError, StartFailedError, UsageError } from "./errors.ts";
-import { currentImageTag, dshVersion, imageProblems, imageTag } from "./image.ts";
+import { dshVersion, imageProblems, imageTag } from "./image.ts";
 import type { LoadedScenario } from "./scenario.ts";
 import {
   mergeSeeds,
@@ -87,11 +87,11 @@ interface PreparedRunPlan {
 }
 
 /** Validate and resolve every config-derived input before stopping containers or moving directories. */
-function buildRunPlan(
+async function buildRunPlan(
   config: ResolvedPlaygroundConfig,
   target: string,
   scenario: LoadedScenario | null,
-): PreparedRunPlan {
+): Promise<PreparedRunPlan> {
   const targetSeed = config.targets[target];
   if (!Object.hasOwn(config.targets, target) || targetSeed === undefined) {
     throw new UsageError(
@@ -122,8 +122,8 @@ function buildRunPlan(
     readonly: mount.readonly ?? true,
   }));
 
-  const version = dshVersion();
-  const problems = imageProblems(config.runtime.containerCommand, version);
+  const version = await dshVersion();
+  const problems = await imageProblems(config.runtime.containerCommand, version);
   if (problems.length > 0) throw new EnvironmentError(problems.join("; "));
 
   return { seed, image: imageTag(version), env, mounts };
@@ -248,12 +248,18 @@ function seedProfileHomeFiles(
  * paths into the profile, which break when the worker later runs `dsh plugin` in Docker.
  * Then write the two patch layers: isolation baseline in DSH_HOME, user rows in the profile.
  */
-export function seedProfile(
+export interface SeedProfileContext {
+  image: string;
+  env: Record<string, string>;
+  mounts: ContainerMount[];
+}
+
+export async function seedProfile(
   config: ResolvedPlaygroundConfig,
   seed: MergedSeed,
   paths: WorkerPaths,
-  image = currentImageTag(),
-): void {
+  context: SeedProfileContext,
+): Promise<void> {
   const profilePatchFile = join(paths.profileHome, "cordis.patch.yml");
   const packageStoreDir = join(paths.dshHome, ".playground-packages");
   const containerPackagePaths: string[] = [];
@@ -272,7 +278,7 @@ export function seedProfile(
       (target) => `dsh plugin --profile ${WORKER_PROFILE_NAME} add ${shellQuote(target)}`,
     ),
   ];
-  runSetupContainer(config, paths, image, commands.join(" && "));
+  await runSetupContainer(config, paths, context, commands.join(" && "));
 
   const layers = patchLayersFor(seed.profile.patch);
   if (layers.profile.length > 0) {
@@ -293,33 +299,43 @@ function shellQuote(value: string): string {
 }
 
 /** Run profile setup commands in a container with the worker's mounts and user. */
-function runSetupContainer(
+async function runSetupContainer(
   config: ResolvedPlaygroundConfig,
   paths: WorkerPaths,
-  image: string,
+  context: SeedProfileContext,
   script: string,
-): void {
+): Promise<void> {
   const name = `${containerName(paths.key)}-setup`;
   const spec = containerSpec({
     key: paths.key,
-    image,
+    image: context.image,
     paths,
     networkMode: config.runtime.networkMode,
     hostPort: 0,
+    extraMounts: context.mounts,
+    extraEnv: context.env,
   });
-  const args = dockerRunArgs({ ...spec, name }).filter((arg) => arg !== "--detach");
+  const args = dockerRunArgs({ ...spec, name }).filter((arg, index, all) => {
+    if (arg === "--detach") return false;
+    // A one-shot setup container does not serve HTTP and must not publish host ports.
+    if (arg === "--publish") return false;
+    return !(all[index - 1] === "--publish");
+  });
   const imageIndex = args.lastIndexOf(spec.image);
   args.splice(imageIndex, 1, "--entrypoint", "sh", spec.image, "-c", script);
 
   try {
-    const result = runCommand([...config.runtime.containerCommand, ...args], SETUP_TIMEOUT_MS);
-    if (result.status !== 0) {
+    const result = await runCommand(
+      [...config.runtime.containerCommand, ...args],
+      SETUP_TIMEOUT_MS,
+    );
+    if (!result.ok) {
       throw new EnvironmentError(
         `worker profile setup failed (status ${result.status}): ${result.stderr || result.stdout}`,
       );
     }
   } finally {
-    runCommand([...config.runtime.containerCommand, "rm", "-f", name], 20_000);
+    await runCommand([...config.runtime.containerCommand, "rm", "-f", name], 20_000);
   }
 }
 
@@ -367,12 +383,12 @@ async function findFreePort(): Promise<number> {
 }
 
 /** Stop and remove a container. Fail when it is still there after both commands fail. */
-function stopContainer(command: string[], name: string): void {
-  const stop = runCommand([...command, "stop", "-t", "10", name], 20_000);
-  const remove = runCommand([...command, "rm", "-f", name], 20_000);
-  if (stop.status !== 0 && remove.status !== 0) {
-    const inspect = runCommand([...command, "inspect", name], 15_000);
-    if (inspect.status === 0) {
+async function stopContainer(command: string[], name: string): Promise<void> {
+  const stop = await runCommand([...command, "stop", "-t", "10", name], 20_000);
+  const remove = await runCommand([...command, "rm", "-f", name], 20_000);
+  if (!stop.ok && !remove.ok) {
+    const inspect = await runCommand([...command, "inspect", name], 15_000);
+    if (inspect.ok) {
       throw new EnvironmentError(`cannot stop container ${name}: ${stop.stderr || remove.stderr}`);
     }
   }
@@ -434,7 +450,7 @@ async function waitForUrl(
   const deadline = Date.now() + timeoutMs;
   let log = "";
   while (Date.now() < deadline) {
-    const logs = runCommand([...command, "logs", "--timestamps", name], 15_000);
+    const logs = await runCommand([...command, "logs", "--timestamps", name], 15_000);
     log = combineLogStreams(logs.stdout, logs.stderr);
     const found = findDshUrl(log);
     if (found !== null) {
@@ -446,8 +462,8 @@ async function waitForUrl(
         `container ${name} reported ${url} but did not answer in ${timeoutMs}ms: ${log.trim()}`,
       );
     }
-    const running = runCommand([...command, "inspect", "-f", "{{.State.Running}}", name]);
-    if (running.status !== 0 || running.stdout.trim() !== "true") {
+    const running = await runCommand([...command, "inspect", "-f", "{{.State.Running}}", name]);
+    if (!running.ok || running.stdout.trim() !== "true") {
       writeFileSync(logFile, `${log.trimEnd()}\n`);
       throw new StartFailedError(`container ${name} exited before reporting a URL: ${log.trim()}`);
     }
@@ -476,11 +492,11 @@ async function startContainer(
     extraEnv: plan.env,
   });
   try {
-    const result = runCommand(
+    const result = await runCommand(
       [...config.runtime.containerCommand, ...dockerRunArgs(spec)],
       COMMAND_TIMEOUT_MS,
     );
-    if (result.status !== 0) {
+    if (!result.ok) {
       throw new StartFailedError(`container start failed: ${result.stderr || result.stdout}`);
     }
     return await waitForUrl(
@@ -491,7 +507,7 @@ async function startContainer(
       timeoutMs,
     );
   } catch (error) {
-    runCommand([...config.runtime.containerCommand, "rm", "-f", spec.name], 20_000);
+    await runCommand([...config.runtime.containerCommand, "rm", "-f", spec.name], 20_000);
     throw error;
   }
 }
@@ -513,29 +529,26 @@ export function archiveWorkerDir(stateDir: string, key: string, paths: WorkerPat
       throw error;
     }
     copyDereferenced(paths.root, archiveDir);
-    try {
-      rmSync(paths.root, { recursive: true, force: true });
-    } catch {
-      makeTreeWritable(paths.root);
-      rmSync(paths.root, { recursive: true, force: true });
-    }
+    makeTreeWritable(paths.root);
+    rmSync(paths.root, { recursive: true, force: true });
   }
   return archiveDir;
 }
 
 export async function prepareWorker(options: PrepareWorkerOptions): Promise<PreparedWorker> {
   const { config, target, scenario = null, reset = false } = options;
-  const plan = buildRunPlan(config, target, scenario);
+  const plan = await buildRunPlan(config, target, scenario);
   const hostPort = options.hostPort ?? (await findFreePort());
 
   const key = workerKey(config.configFile, target, scenario?.id ?? null);
   const paths = workerPaths(config.runtime.stateDir, key);
   const name = containerName(key);
-  const release = acquireLock(paths);
+  const label = `target "${target}"${scenario ? ` scenario "${scenario.id}"` : " (manual preview)"}`;
+  const release = acquireLock(paths, label);
 
-  const onInterrupt = (signal: "SIGINT" | "SIGTERM") => () => {
+  const onInterrupt = (signal: "SIGINT" | "SIGTERM") => async () => {
     try {
-      stopContainer(config.runtime.containerCommand, name);
+      await stopContainer(config.runtime.containerCommand, name);
     } catch {
       // Best effort during shutdown; process exit still releases the SQLite lock.
     }
@@ -554,15 +567,17 @@ export async function prepareWorker(options: PrepareWorkerOptions): Promise<Prep
   process.on("SIGTERM", handleSigterm);
 
   try {
+    // Corrupted state.json throws ConfigError with manual-recovery instructions before touching anything.
     const existing = readWorkerState(paths);
-    if (existing !== null && !reset) {
-      throw new UsageError(`worker ${key} exists (${existing.status}); use --reset to rebuild`);
-    }
-    if (existing === null && !reset && existsSync(paths.root)) {
+    if (existing !== null) {
+      if (!reset) {
+        throw new UsageError(`worker ${key} exists (${existing.status}); use --reset to rebuild`);
+      }
+    } else if (!reset && existsSync(paths.root)) {
       throw new UsageError(`worker ${key} already exists; use --reset to rebuild`);
     }
 
-    stopContainer(config.runtime.containerCommand, name);
+    await stopContainer(config.runtime.containerCommand, name);
     const archiveDir = reset
       ? (archiveWorkerDir(config.runtime.stateDir, key, paths) ?? undefined)
       : undefined;
@@ -570,7 +585,11 @@ export async function prepareWorker(options: PrepareWorkerOptions): Promise<Prep
     startWorker(paths, { target, scenarioId: scenario?.id ?? null });
     try {
       seedWorkspace(config, plan.seed, paths);
-      seedProfile(config, plan.seed, paths, plan.image);
+      await seedProfile(config, plan.seed, paths, {
+        image: plan.image,
+        env: plan.env,
+        mounts: plan.mounts,
+      });
       const url = await startContainer(
         config,
         plan,
@@ -604,14 +623,17 @@ export async function prepareWorker(options: PrepareWorkerOptions): Promise<Prep
   }
 }
 
-export function stopWorker(config: ResolvedPlaygroundConfig, key: string): WorkerState {
+export async function stopWorker(
+  config: ResolvedPlaygroundConfig,
+  key: string,
+): Promise<WorkerState> {
   const paths = workerPaths(config.runtime.stateDir, key);
-  const release = acquireLock(paths);
+  const release = acquireLock(paths, `worker ${key}`);
   try {
     const state = readWorkerState(paths);
     if (state === null) throw new UsageError(`worker ${key} does not exist`);
     if (state.status === "stopped") return state;
-    stopContainer(config.runtime.containerCommand, state.containerName);
+    await stopContainer(config.runtime.containerCommand, state.containerName);
     return markStopped(paths);
   } finally {
     release();

@@ -23,9 +23,9 @@ function dshBin(): string {
 }
 
 /** The dsh version the worker image must match. The host's dsh is the source of truth. */
-export function dshVersion(command = dshBin()): string {
-  const result = runCommand([command, "--version"], 15_000);
-  if (result.status !== 0 || result.stdout.trim() === "") {
+export async function dshVersion(command = dshBin()): Promise<string> {
+  const result = await runCommand([command, "--version"], 15_000);
+  if (!result.ok || result.stdout.trim() === "") {
     throw new EnvironmentError(
       `cannot read the dsh version with ${command}: ${result.stderr || result.stdout}`,
     );
@@ -37,61 +37,64 @@ function dockerContext(): string {
   return fileURLToPath(new URL("../docker", import.meta.url));
 }
 
-function imageExists(containerCommand: string[], tag: string): boolean {
-  return runCommand([...containerCommand, "image", "inspect", tag], 15_000).status === 0;
+async function imageExists(containerCommand: string[], tag: string): Promise<boolean> {
+  const result = await runCommand([...containerCommand, "image", "inspect", tag], 15_000);
+  return result.ok;
 }
 
-function imageVersion(containerCommand: string[], tag: string): string | null {
-  const result = runCommand(
+async function imageVersion(containerCommand: string[], tag: string): Promise<string | null> {
+  const result = await runCommand(
     [...containerCommand, "run", "--rm", "--entrypoint", "dsh", tag, "--version"],
     30_000,
   );
-  if (result.status !== 0) return null;
+  if (!result.ok) return null;
   return result.stdout.trim().split(/\r?\n/)[0] ?? null;
 }
 
-function imagePnpmVersion(containerCommand: string[], tag: string): string | null {
-  const result = runCommand(
+async function imagePnpmVersion(containerCommand: string[], tag: string): Promise<string | null> {
+  const result = await runCommand(
     [...containerCommand, "run", "--rm", "--entrypoint", "pnpm", tag, "--version"],
     30_000,
   );
-  if (result.status !== 0) return null;
+  if (!result.ok) return null;
   const version = result.stdout.trim().split(/\r?\n/)[0] ?? "";
   return version === "" ? null : version;
 }
 
-export function imageProblems(containerCommand: string[], version = dshVersion()): string[] {
-  const tag = imageTag(version);
-  if (!imageExists(containerCommand, tag)) {
+export async function imageProblems(containerCommand: string[], version = ""): Promise<string[]> {
+  const resolvedVersion = version || (await dshVersion());
+  const tag = imageTag(resolvedVersion);
+  if (!(await imageExists(containerCommand, tag))) {
     return [`playground image ${tag} is missing; run dsh-playground image build`];
   }
-  const actual = imageVersion(containerCommand, tag);
-  if (actual !== version) {
+  const actual = await imageVersion(containerCommand, tag);
+  if (actual !== resolvedVersion) {
     return [
-      `playground image ${tag} runs dsh ${actual ?? "unknown"}, host runs ${version}; run dsh-playground image build`,
+      `playground image ${tag} runs dsh ${actual ?? "unknown"}, host runs ${resolvedVersion}; run dsh-playground image build`,
     ];
   }
-  if (imagePnpmVersion(containerCommand, tag) === null) {
+  if ((await imagePnpmVersion(containerCommand, tag)) === null) {
     return [`playground image ${tag} has no usable pnpm; run dsh-playground image build`];
   }
   return [];
 }
 
-export function buildImage(containerCommand: string[], version = dshVersion()): string {
-  const tag = imageTag(version);
-  const result = runCommand(
+export async function buildImage(containerCommand: string[], version = ""): Promise<string> {
+  const resolvedVersion = version || (await dshVersion());
+  const tag = imageTag(resolvedVersion);
+  const result = await runCommand(
     [
       ...containerCommand,
       "build",
       "--build-arg",
-      `DSH_VERSION=${version}`,
+      `DSH_VERSION=${resolvedVersion}`,
       "-t",
       tag,
       dockerContext(),
     ],
     600_000,
   );
-  if (result.status !== 0) {
+  if (!result.ok) {
     throw new EnvironmentError(
       `image build failed with status ${result.status}: ${result.stderr || result.stdout}`,
     );
@@ -99,6 +102,6 @@ export function buildImage(containerCommand: string[], version = dshVersion()): 
   return tag;
 }
 
-export function currentImageTag(): string {
-  return imageTag(dshVersion());
+export async function currentImageTag(): Promise<string> {
+  return imageTag(await dshVersion());
 }

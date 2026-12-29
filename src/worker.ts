@@ -132,7 +132,8 @@ export function readWorkerState(paths: WorkerPaths): WorkerState | null {
     return WorkerStateSchema.parse(JSON.parse(readFileSync(paths.stateFile, "utf8")));
   } catch (error) {
     throw new ConfigError(
-      `invalid worker state file ${paths.stateFile}: ${error instanceof Error ? error.message : String(error)}`,
+      `invalid worker state file ${paths.stateFile}: ${error instanceof Error ? error.message : String(error)}. ` +
+        `Playground leaves corrupted state files untouched. Move or remove ${paths.root} yourself before rebuilding.`,
       { cause: error },
     );
   }
@@ -154,7 +155,7 @@ export function listWorkerStates(stateDir: string): WorkerState[] {
  * Take the per-worker lock. The lock lives beside the worker directory and SQLite
  * releases it when the process dies, so an interrupted CLI leaves no stale lock.
  */
-export function acquireLock(paths: WorkerPaths): () => void {
+export function acquireLock(paths: WorkerPaths, label = paths.root): () => void {
   const lockFile = `${paths.root}.lock`;
   mkdirSync(dirname(lockFile), { recursive: true });
   const lock = new DatabaseSync(lockFile, { timeout: 0 });
@@ -162,7 +163,10 @@ export function acquireLock(paths: WorkerPaths): () => void {
     lock.exec("BEGIN IMMEDIATE");
   } catch (error) {
     lock.close();
-    throw new Error(`worker ${paths.key} is busy`, { cause: error });
+    throw new UsageError(
+      `worker ${label} (${paths.key}) is busy: another playground command is running on this worker. Wait for it to finish and retry.`,
+      { cause: error },
+    );
   }
   // Closing the connection drops the SQLite lock. The lock file stays, because
   // deleting it would hand a second holder a fresh file while a waiter holds the old one.

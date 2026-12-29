@@ -245,11 +245,11 @@ describe("listWorkerStates", () => {
 });
 
 describe("acquireLock", () => {
-  it("refuses a second holder and lets the first release", () => {
+  it("refuses a second holder with UsageError and lets the first release", () => {
     const paths = workerPaths(stateDir, "abc123");
     const release = acquireLock(paths);
 
-    expect(() => acquireLock(paths)).toThrow(/busy/);
+    expect(() => acquireLock(paths, 'target "dev"')).toThrow(/busy.*Wait for it to finish/);
 
     release();
 

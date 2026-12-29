@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execa } from "execa";
 
 /** The port DSH binds inside the container; bridge mode publishes it on the host. */
 export const CONTAINER_PORT = 8080;
@@ -170,37 +170,46 @@ export function dockerRunArgs(spec: ContainerSpec): string[] {
   return args;
 }
 
-interface CommandResult {
+export interface CommandResult {
+  ok: boolean;
   status: number;
   stdout: string;
   stderr: string;
 }
 
-/**
- * Run a container CLI and report what happened. The argv starts with the binary, so a
- * configured command like ["nerdctl", "--namespace", "dsh-playground"] composes directly.
- */
 const MAX_BUFFER = 32 * 1024 * 1024;
 
-export function runCommand(argv: readonly string[], timeoutMs = 30_000): CommandResult {
+/**
+ * Run a container CLI and report its result. Timeouts kill with SIGKILL so a child
+ * that traps SIGTERM and exits 0 never looks like a successful run.
+ */
+export async function runCommand(
+  argv: readonly string[],
+  timeoutMs = 30_000,
+): Promise<CommandResult> {
   const [command, ...args] = argv;
   if (command === undefined) throw new Error("runCommand needs a command to run");
-  const result = spawnSync(command, args, {
-    encoding: "utf8",
+  const result = await execa(command, args, {
     timeout: timeoutMs,
+    killSignal: "SIGKILL",
+    reject: false,
     maxBuffer: MAX_BUFFER,
+    stdin: "ignore",
   });
-  const timedOut =
-    result.error !== undefined && "code" in result.error && result.error.code === "ETIMEDOUT";
-  const stderr = [
-    result.stderr,
-    timedOut ? `command timed out after ${timeoutMs}ms` : result.error?.message,
-  ]
-    .filter((part) => part !== undefined && part !== "")
-    .join("\n");
+  const timedOut = result.timedOut === true || result.isTerminated === true;
+  const stderrParts: string[] = [];
+  if (result.stderr) stderrParts.push(result.stderr);
+  if (timedOut) stderrParts.push(`command timed out after ${timeoutMs}ms`);
+  if (!timedOut && result.failed && !result.stderr) {
+    const fallback =
+      result.shortMessage || result.message || `command exited with status ${result.exitCode ?? 1}`;
+    stderrParts.push(fallback);
+  }
+  const status = timedOut ? 1 : (result.exitCode ?? 1);
   return {
-    status: result.status ?? 1,
+    ok: status === 0 && !timedOut,
+    status,
     stdout: result.stdout ?? "",
-    stderr,
+    stderr: stderrParts.join("\n"),
   };
 }

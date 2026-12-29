@@ -303,7 +303,24 @@ describe("loadScenarios", () => {
 
     await expect(
       loadScenarioById({ configDir: dir, scenarios: ["scenarios/*.mjs"], targets: {} }, "nope"),
-    ).rejects.toThrow(/unknown scenario "nope".*alpha\.mjs/);
+    ).rejects.toThrow(/unknown scenario "nope".*alpha/);
+  });
+
+  it("matches scenarios by their id and reports a corrupt matching-id scenario without fallback", async () => {
+    const dir = makeTempDir();
+    writeScenario(dir, "other-name.mjs", { id: "login", steps: [{ text: "a" }], rubric: "r" });
+    // A different scenario file whose filename happens to be "login.mjs" but whose id is different and valid:
+    writeScenario(dir, "login.mjs", { id: "draft", steps: [{ text: "b" }], rubric: "r" });
+    const config = { configDir: dir, scenarios: ["scenarios/*.mjs"], targets: {} };
+    const found = await loadScenarioById(config, "login");
+    expect(found.file).toBe(resolve(dir, "scenarios/other-name.mjs"));
+
+    // A genuinely invalid file in the scenario glob fails clearly instead of being silently skipped:
+    writeScenario(dir, "broken.mjs", { id: "BAD ID", steps: [{ text: "c" }], rubric: "r" });
+    await expect(loadScenarioById(config, "login")).rejects.toThrow(/broken\.mjs/);
+    writeFileSync(join(dir, "scenarios", "broken.mjs"), "export default {};\n", "utf8");
+    rmSync(join(dir, "scenarios", "broken.mjs"));
+    await expect(loadScenarioById(config, "missing")).rejects.toThrow(/known scenarios:/);
   });
 
   it("re-reads a scenario file when its modification time changes", async () => {
