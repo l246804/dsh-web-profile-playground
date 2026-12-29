@@ -234,7 +234,7 @@ export function seedWorkspace(
   applyFileSeed(config.configDir, seed.dshHome, paths.dshHome);
 }
 
-export function seedProfileHomeFiles(
+function seedProfileHomeFiles(
   config: ResolvedPlaygroundConfig,
   seed: MergedSeed,
   paths: WorkerPaths,
@@ -264,7 +264,6 @@ export function seedProfile(
     const stagedName = `${basename(packagePath, ".tgz")}-${hash.slice(0, 12)}.tgz`;
     copyFileSync(resolved, join(packageStoreDir, stagedName));
     containerPackagePaths.push(`${CONTAINER_LAYOUT.dshHome}/.playground-packages/${stagedName}`);
-    writeFileSync(`${paths.root}/package-${hash.slice(0, 12)}.sha256`, `${hash}  ${packagePath}\n`);
   }
 
   const commands = [
@@ -368,7 +367,7 @@ async function findFreePort(): Promise<number> {
 }
 
 /** Stop and remove a container. Fail when it is still there after both commands fail. */
-export function stopContainer(command: string[], name: string): void {
+function stopContainer(command: string[], name: string): void {
   const stop = runCommand([...command, "stop", "-t", "10", name], 20_000);
   const remove = runCommand([...command, "rm", "-f", name], 20_000);
   if (stop.status !== 0 && remove.status !== 0) {

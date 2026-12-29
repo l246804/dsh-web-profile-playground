@@ -25,7 +25,6 @@ import {
   findDshUrl,
   normalizeDshUrl,
   prepareWorker,
-  seedProfileHomeFiles,
   seedProfile,
   seedWorkspace,
   stopWorker,
@@ -189,12 +188,33 @@ describe("seedWorkspace", () => {
     const paths = workerPaths(config.runtime.stateDir, "abc123");
     startWorker(paths, { target: "baseline", scenarioId: null });
 
+    const logFile = join(dir, "dsh-calls.log");
+    const fakeDocker = writeFakeDocker(dir);
+    const fakeDsh = writeFakeDsh(dir, logFile);
+    const dockerConfig = parsePlaygroundConfig(
+      {
+        runtime: { containerCommand: [fakeDocker], stateDir: config.runtime.stateDir },
+        targets: config.targets,
+      },
+      join(dir, "playground.config.ts"),
+    );
+    const dockerPaths = workerPaths(config.runtime.stateDir, "def456");
+    startWorker(dockerPaths, { target: "baseline", scenarioId: null });
+    const previous = process.env.DSH_BIN;
+    process.env.DSH_BIN = fakeDsh;
+    try {
+      seedProfile(dockerConfig, mergeSeeds(dockerConfig.targets.baseline), dockerPaths);
+    } finally {
+      if (previous === undefined) delete process.env.DSH_BIN;
+      else process.env.DSH_BIN = previous;
+    }
+
+    expect(readFileSync(join(dockerPaths.profileHome, "notes.txt"), "utf8")).toBe("profile note");
+
     seedWorkspace(config, mergeSeeds(config.targets.baseline), paths);
-    seedProfileHomeFiles(config, mergeSeeds(config.targets.baseline), paths);
 
     expect(readFileSync(join(paths.workspace, "target.md"), "utf8")).toBe("from target");
     expect(readFileSync(join(paths.dshHome, ".env"), "utf8")).toBe("DEEPSEEK_API_KEY=secret");
-    expect(readFileSync(join(paths.profileHome, "notes.txt"), "utf8")).toBe("profile note");
   });
 
   it("copies a directory asset recursively", () => {

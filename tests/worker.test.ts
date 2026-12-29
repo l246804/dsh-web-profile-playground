@@ -14,7 +14,6 @@ import {
   startWorker,
   workerKey,
   workerPaths,
-  writeWorkerState,
 } from "../src/worker.ts";
 
 const CONFIG = "/repo/playground.config.ts";
@@ -197,21 +196,22 @@ describe("worker state", () => {
     expect(readdirSync(paths.root).filter((entry) => entry.endsWith(".tmp"))).toEqual([]);
   });
 
-  it("never leaves a half written state file behind for a reader", () => {
+  it("keeps state.json atomic on the stopped transition and readable back", () => {
     const paths = workerPaths(stateDir, "abc123");
-    const state = startWorker(paths, { target: "baseline", scenarioId: "s1" });
+    const initial = startWorker(paths, { target: "baseline", scenarioId: "s1" });
+    writeFileSync(paths.stateFile, `${JSON.stringify(initial, null, 2)}\n`, "utf8");
+    expect(readWorkerState(paths)).toEqual(initial);
 
-    // Every read during the write must see a complete document.
-    for (let attempt = 0; attempt < 50; attempt += 1) {
-      writeWorkerState(paths, { ...state, updatedAt: new Date().toISOString() });
-      expect(readWorkerState(paths)).not.toBeNull();
-    }
+    const stopped = markStopped(paths);
+    expect(stopped.status).toBe("stopped");
+    expect(readWorkerState(paths)).toEqual(stopped);
+    expect(readdirSync(paths.root).filter((name) => name.endsWith(".tmp"))).toEqual([]);
   });
 
-  it("reads back a state written by hand", () => {
+  it("reads back a valid state file", () => {
     const paths = workerPaths(stateDir, "abc123");
     const state = startWorker(paths, { target: "baseline", scenarioId: "s1" });
-    writeWorkerState(paths, state);
+    writeFileSync(paths.stateFile, `${JSON.stringify(state, null, 2)}\n`, "utf8");
 
     expect(readWorkerState(paths)).toEqual(state);
   });

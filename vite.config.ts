@@ -1,3 +1,6 @@
+import { rmSync } from "node:fs";
+import { join } from "node:path";
+
 import { defineConfig } from "vite-plus";
 
 export default defineConfig({
@@ -5,6 +8,15 @@ export default defineConfig({
     entry: ["src/index.ts", "src/cli.ts"],
     dts: true,
     sourcemap: true,
+    plugins: [
+      {
+        name: "skip-bin-dts",
+        writeBundle() {
+          // src/cli.ts exports nothing; tsdown emits an empty cli.d.mts that has no consumer.
+          rmSync(join(import.meta.dirname, "dist", "cli.d.mts"), { force: true });
+        },
+      },
+    ],
   },
   test: {
     include: ["tests/**/*.test.ts"],

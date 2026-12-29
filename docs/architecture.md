@@ -16,11 +16,11 @@ The CLI command list, flags, JSON envelope, exit codes, `data` fields and config
 | index | src/index.ts | Public library exports and their types. | config, container, errors, image, package-meta, prepare, scenario, seed, skill, worker |
 | config | src/config.ts | `c12` load (optional when `optional: true`, required when `configFile` is given), `.env` loading beside the config file, and strict zod schema for `PlaygroundConfig` (`runtime`, `targets`, `scenarios`). `defineConfig()` for typing. | container, errors, seed |
 | scenario | src/scenario.ts | `Scenario` schema (`id`, `steps`, `rubric`, `targets` plus Seed fields), `defineScenario()`, `tinyglobby` glob matching relative to `configDir` (supports `!` exclusions), target-name checks, duplicate `id` checks, load all or one scenario by id. | config (type-only), errors, seed |
-| seed | src/seed.ts | Seed schemas (`profile`, `workspace`, `dshHome`, `home`, `profileHome`, `env`, `mounts`), `normalizeSeedPath` and `normalizeFileSeed` (canonical POSIX relative paths, forbidden files, file/directory overlap), `mountTargetProblem` and mount deduplication, `mergeSeeds` (cross-target/scenario conflicts), `patchLayersFor`, `CORE_PATCH`, `resolveSeedEnv`. | container, errors |
+| seed | src/seed.ts | Seed schemas (`SeedFields` with `profile`, `workspace`, `dshHome`, `home`, `profileHome`, `env`, `mounts`), path normalization (canonical POSIX relative paths, forbidden files, file/directory overlap), mount target and deduplication rules, `mergeSeeds` (cross-target/scenario conflicts), `patchLayersFor`, `CORE_PATCH`, `resolveSeedEnv`. | container, errors |
 | container | src/container.ts | `CONTAINER_LAYOUT`, `DEFAULT_CONTAINER_COMMAND`, `containerSpec` to Docker-compatible spec and `dockerRunArgs`, `runCommand` (synchronous spawn with timeout and 32 MiB buffer cap). | none |
 | image | src/image.ts | Host `dsh` binary lookup (`DSH_BIN`), `dsh --version` probe, image tag and Docker context, image existence/version/pnpm checks (`imageProblems`), image build (`buildImage`). | container, errors, package-meta |
 | worker | src/worker.ts | `WorkerPaths`, `workerKey` hash, atomic `state.json` read/write (`state.json` errors become `ConfigError`), `listWorkerStates`, per-worker SQLite lock, state transitions and helpers (`startWorker`, `markRunning`, `markFailed`, `markStopped`). | container, errors |
-| prepare | src/prepare.ts | Up-front run-plan validation (target/scenario applicability, `mergeSeeds`, `resolveSeedEnv`, asset/package/mount source existence, image check) before touching containers or directories; file seeding (`seedWorkspace`, `seedProfileHomeFiles`), `seedProfile` one-shot setup container, start/stop worker, readiness polling, startup warning extraction, `archiveWorkerDir`. | config, container, errors, image, scenario, seed, worker |
+| prepare | src/prepare.ts | Up-front run-plan validation (target/scenario applicability, `mergeSeeds`, `resolveSeedEnv`, asset/package/mount source existence, image check) before touching containers or directories; file seeding (`seedWorkspace` plus `profileHome` in `seedProfile`), `seedProfile` one-shot setup container, start/stop worker, readiness polling, startup warning extraction (`extractStartupWarnings`), `archiveWorkerDir`. | config, container, errors, image, scenario, seed, worker |
 | skill | src/skill.ts | Absolute path of the bundled `SKILL.md` returned as `skillFilePath()` (`skillPath` in JSON). | none |
 | package-meta | src/package-meta.ts | Reads `package.json` beside `src/` or `dist/` for `PACKAGE_NAME`, `PACKAGE_VERSION`, `PACKAGE_DESCRIPTION`, `CLI_BIN_NAME` and `NODE_ENGINE_RANGE` (`satisfiesNodeEngine` via `semver`). | none |
 | errors | src/errors.ts | `PlaygroundError` and exit-code subclasses: `UsageError` (`USAGE`, 1), `ConfigError` (`CONFIG`, 1), `ScenarioError` (`CONFIG`, 1), `EnvironmentError` (`ENVIRONMENT`, 2), `StartFailedError` (`START_FAILED`, 2). | none |
@@ -51,7 +51,7 @@ If preparation fails after `startWorker`, the directory stays on disk with statu
 - `mounts` from both sides combine; duplicate `target` values anywhere and non-top-level or reserved `/dsh/...` targets are rejected.
 - `MergedSeed.profile.patch` holds only the user's patch rows. `patchLayersFor(userPatch)` writes user rows to `profileHome/cordis.patch.yml` and `CORE_PATCH` (`hmr` and `client-hmr` disabled, `workspace-controller.documentsDirectory` set to `/dsh/documents`) to `dshHome/cordis.patch.yml`, dropping core rows whose `id` the user overrides.
 
-`seedWorkspace` copies files and assets into `workspace`, `home` and `dshHome`. `seedProfile` copies each `profile.packages` tarball into `<dshHome>/.playground-packages/` (named `<basename>-<sha256-12>.tgz`, with its sha256 recorded beside the worker root), then runs `dsh plugin --profile web install` and `dsh plugin --profile web add <container-path>` in a one-shot container of the worker image with the worker's mounts and host UID/GID. It then writes the two patch layers and seeds `profileHome` files and assets.
+`seedWorkspace` copies files and assets into `workspace`, `home` and `dshHome`. `seedProfile` copies each `profile.packages` tarball into `<dshHome>/.playground-packages/` (named `<basename>-<sha256-12>.tgz` so identical tarballs deduplicate and changed tarballs get a fresh path), then runs `dsh plugin --profile web install` and `dsh plugin --profile web add <container-path>` in a one-shot container of the worker image with the worker's mounts and host UID/GID. It then writes the two patch layers and seeds `profileHome` files and assets.
 
 Asset copying (`copyDereferenced`) resolves symlinks explicitly rather than relying on `fs.cpSync` `dereference`, because Node 24 does not dereference nested symlinks inside directories. `readonly: true` sets directories to `0555` and files to `0444` on the copied worker files only, never on source files. On `--reset`, `archiveWorkerDir` renames `<stateDir>/<key>` into `<stateDir>/archive/<key>-<timestamp>-<pid>/` (renames are atomic on the same filesystem). Only a cross-device `EXDEV` error triggers a copy-then-remove fallback, which restores directory write bits before removing the old tree.
 
@@ -65,7 +65,6 @@ Asset copying (`copyDereferenced`) resolves symlinks explicitly rather than rely
   <key>/
     state.json
     web.log                   Combined container stdout/stderr ordered by log timestamps
-    package-<hash>.sha256     (one per staged profile package)
     dsh-home/                 ($DSH_HOME)
       profiles/
         web/                  ($DSH_HOME/profiles/web, i.e. profileHome)
@@ -89,7 +88,7 @@ With `networkMode: "bridge"`, the container binds its bridge address on `CONTAIN
 
 ## Image and lifecycle
 
-`dsh-playground image build` builds the image from `docker/` (`dockerContext()`) with tag `dsh-playground:<host-dsh-version>-<arch>` (`amd64` for `x64`, `arm64` for `arm64`) and build arg `DSH_VERSION`. The base image is `node:24-slim`; the Dockerfile installs `pnpm` (`PNPM_VERSION` arg, default `12.15.0`) and `@deepseek-ai/dsh` globally with npm, copies `docker/entrypoint.sh` to `/usr/local/bin/dsh-web-entrypoint` and sets it as `ENTRYPOINT`.
+`dsh-playground image build` builds the image from `docker/` (resolved relative to `image.ts` or its bundled chunk) with tag `dsh-playground:<host-dsh-version>-<arch>` (`amd64` for `x64`, `arm64` for `arm64`) and build arg `DSH_VERSION`. The base image is `node:24-slim`; the Dockerfile installs `pnpm` (`PNPM_VERSION` arg, default `12.15.0`) and `@deepseek-ai/dsh` globally with npm, copies `docker/entrypoint.sh` to `/usr/local/bin/dsh-web-entrypoint` and sets it as `ENTRYPOINT`.
 
 `entrypoint.sh` exports `DSH_HOME`, `HOME`, `XDG_RUNTIME_DIR`, `TMPDIR`, `DSH_PORT`, resolves the bind host as `DSH_HOST` or the first non-loopback IP from `hostname -I`, and `exec`s `dsh web --port "$DSH_PORT" --host "$host" --no-open "$@"`.
 

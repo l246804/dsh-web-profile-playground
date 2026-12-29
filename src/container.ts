@@ -45,7 +45,7 @@ export interface ContainerSpec {
 }
 
 /** The built-in host directories of one worker, always mounted at CONTAINER_LAYOUT paths. */
-export interface ContainerPaths {
+interface ContainerPaths {
   /** Host directory mounted at CONTAINER_LAYOUT.home (OS HOME). */
   home: string;
   /** Host directory mounted at CONTAINER_LAYOUT.dshHome (DSH_HOME). */
@@ -55,7 +55,7 @@ export interface ContainerPaths {
   runtime: string;
 }
 
-export interface ContainerSpecInput {
+interface ContainerSpecInput {
   /** Worker key; the container name is derived from it so leftovers stay identifiable. */
   key: string;
   image: string;
@@ -170,7 +170,7 @@ export function dockerRunArgs(spec: ContainerSpec): string[] {
   return args;
 }
 
-export interface CommandResult {
+interface CommandResult {
   status: number;
   stdout: string;
   stderr: string;

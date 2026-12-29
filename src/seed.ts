@@ -44,7 +44,7 @@ const FORBIDDEN_FILES: Record<SeedRoot, readonly string[]> = {
  * Canonical relative POSIX path for a destination inside a seed root.
  * Rejects absolute paths, root itself, and paths that escape upward.
  */
-export function normalizeSeedPath(value: string): string {
+function normalizeSeedPath(value: string): string {
   const normalized = posix.normalize(value.replaceAll("\\", "/"));
   if (
     normalized === "" ||
@@ -70,7 +70,7 @@ export type NormalizedFileSeed = {
 };
 
 /** Validate and normalize one root's `{ files, assets }` map into canonical keys. */
-export function normalizeFileSeed(root: SeedRoot, seed: FileSeed | undefined): NormalizedFileSeed {
+function normalizeFileSeed(root: SeedRoot, seed: FileSeed | undefined): NormalizedFileSeed {
   const entries: Array<{ key: string; kind: "file" | "asset"; value: string | SeedAsset }> = [];
   for (const [key, content] of Object.entries(seed?.files ?? {})) {
     entries.push({ key: normalizeSeedPath(key), kind: "file", value: content });
@@ -132,8 +132,7 @@ function FileSeedForRoot(root: SeedRoot) {
     });
 }
 
-/** Four optional root-specific file seed schemas keyed by SeedRoot. */
-export const RootFileSeedSchemas = {
+const RootFileSeedSchemas = {
   workspace: FileSeedForRoot("workspace").optional(),
   dshHome: FileSeedForRoot("dshHome").optional(),
   home: FileSeedForRoot("home").optional(),
@@ -141,15 +140,15 @@ export const RootFileSeedSchemas = {
 };
 
 /** File and asset map shape for one seed root. */
-export interface FileSeed {
+interface FileSeed {
   files?: Record<string, string>;
   assets?: Record<string, SeedAsset>;
 }
 
 /** The four seed roots that take `{ files, assets }`. */
-export type SeedRoot = "workspace" | "dshHome" | "home" | "profileHome";
+type SeedRoot = "workspace" | "dshHome" | "home" | "profileHome";
 
-export const ProfileSeedSchema = z.strictObject({
+const ProfileSeedSchema = z.strictObject({
   packages: z.array(z.string().min(1)).optional(),
   patch: z.array(PatchRowSchema).optional(),
 });
@@ -163,7 +162,7 @@ const RESERVED_MOUNT_TARGETS = new Set<string>([
 ]);
 
 /** A custom mount may only open a new top-level directory under /dsh. */
-export function mountTargetProblem(target: string): string | null {
+function mountTargetProblem(target: string): string | null {
   const segment = target.startsWith("/dsh/") ? target.slice("/dsh/".length) : "";
   if (
     segment === "" ||
@@ -182,14 +181,14 @@ export function mountTargetProblem(target: string): string | null {
   return null;
 }
 
-export const SeedMountSchema = z.strictObject({
+const SeedMountSchema = z.strictObject({
   source: z.string().min(1),
   target: z.string().min(1),
   readonly: z.boolean().optional(),
 });
 export type SeedMount = z.infer<typeof SeedMountSchema>;
 
-export const SeedMountsSchema = z.array(SeedMountSchema).superRefine((mounts, ctx) => {
+const SeedMountsSchema = z.array(SeedMountSchema).superRefine((mounts, ctx) => {
   const seen = new Set<string>();
   for (const mount of mounts) {
     const problem = mountTargetProblem(mount.target);
@@ -207,23 +206,17 @@ export const SeedMountsSchema = z.array(SeedMountSchema).superRefine((mounts, ct
   }
 });
 
-function seedShape() {
-  return {
-    profile: ProfileSeedSchema.optional(),
-    workspace: RootFileSeedSchemas.workspace,
-    dshHome: RootFileSeedSchemas.dshHome,
-    home: RootFileSeedSchemas.home,
-    profileHome: RootFileSeedSchemas.profileHome,
-    env: z.record(z.string(), z.string()).optional(),
-    mounts: SeedMountsSchema.optional(),
-  };
-}
-
 /** The fields a target and a scenario share: everything a worker is seeded with. */
-export const SeedFields = z.strictObject(seedShape());
+export const SeedFields = z.strictObject({
+  profile: ProfileSeedSchema.optional(),
+  workspace: RootFileSeedSchemas.workspace,
+  dshHome: RootFileSeedSchemas.dshHome,
+  home: RootFileSeedSchemas.home,
+  profileHome: RootFileSeedSchemas.profileHome,
+  env: z.record(z.string(), z.string()).optional(),
+  mounts: SeedMountsSchema.optional(),
+});
 export type Seed = z.infer<typeof SeedFields>;
-/** Zod shape of SeedFields for composing strict schema objects. */
-export const SeedSchemaShape = seedShape();
 
 /**
  * The isolation baseline every worker needs: live reload must stay off because the
@@ -245,14 +238,14 @@ export interface MergedSeed {
   mounts: SeedMount[];
 }
 
-export interface PreparedPatchLayers {
+interface PreparedPatchLayers {
   /** Home layer (`$DSH_HOME/cordis.patch.yml`, i.e. dshHome/cordis.patch.yml). */
   dshHome: PatchRow[];
   /** Profile layer (`$DSH_HOME/profiles/web/cordis.patch.yml`, i.e. profileHome). */
   profile: PatchRow[];
 }
 
-export function patchRowId(row: { id?: string }): string | undefined {
+function patchRowId(row: { id?: string }): string | undefined {
   return row.id;
 }
 

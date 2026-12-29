@@ -16,9 +16,9 @@ import { containerName, WORKER_PROFILE_NAME } from "./container.ts";
 import { ConfigError, UsageError } from "./errors.ts";
 
 /** The state file format version. Bump it when the shape changes. */
-export const WORKER_STATE_VERSION = 1;
+const WORKER_STATE_VERSION = 1;
 
-export type WorkerStatus = "preparing" | "running" | "stopped" | "failed";
+type WorkerStatus = "preparing" | "running" | "stopped" | "failed";
 
 export interface WorkerState {
   version: typeof WORKER_STATE_VERSION;
@@ -118,7 +118,7 @@ function transitionState(state: WorkerState, next: WorkerStatus): WorkerState {
 }
 
 /** Write the state file through a temporary file, so a reader never sees a half file. */
-export function writeWorkerState(paths: WorkerPaths, state: WorkerState): void {
+function writeWorkerState(paths: WorkerPaths, state: WorkerState): void {
   mkdirSync(paths.root, { recursive: true });
   const temporary = `${paths.stateFile}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
   writeFileSync(temporary, `${JSON.stringify(state, null, 2)}\n`, "utf8");
@@ -171,7 +171,7 @@ export function acquireLock(paths: WorkerPaths): () => void {
   };
 }
 
-export interface WorkerIdentity {
+interface WorkerIdentity {
   target: string;
   /** The scenario under test; null is a manual preview. */
   scenarioId: string | null;

@@ -5,22 +5,23 @@ import { z } from "zod";
 
 import { NETWORK_MODES, type NetworkMode } from "./container.ts";
 import { ConfigError } from "./errors.ts";
-import { SeedSchemaShape } from "./seed.ts";
+import { SeedFields } from "./seed.ts";
 
 export type { NetworkMode };
-export const NetworkModeSchema = z.enum(NETWORK_MODES);
+
+const NetworkModeSchema = z.enum(NETWORK_MODES);
 
 /** A target is nothing but a named seed; the scenario seed merges on top of it. */
-export const TargetSchema = z.strictObject(SeedSchemaShape);
+export const TargetSchema = z.strictObject(SeedFields.shape);
 export type Target = z.infer<typeof TargetSchema>;
 
-export const RuntimeConfigSchema = z.strictObject({
+const RuntimeConfigSchema = z.strictObject({
   containerCommand: z.array(z.string().min(1)).min(1),
   stateDir: z.string().min(1).default(".dsh-playground"),
   networkMode: NetworkModeSchema.default("bridge"),
 });
 
-export const PlaygroundConfigSchema = z.strictObject({
+const PlaygroundConfigSchema = z.strictObject({
   runtime: RuntimeConfigSchema,
   targets: z.record(z.string().min(1), TargetSchema),
   scenarios: z.array(z.string().min(1)).default([]),
@@ -41,7 +42,7 @@ export function defineConfig(config: PlaygroundConfig): PlaygroundConfig {
   return config;
 }
 
-export interface LoadPlaygroundConfigOptions {
+interface LoadPlaygroundConfigOptions {
   cwd?: string;
   configFile?: string;
   /** When true and no config file exists (and configFile was not explicitly passed), return null. */

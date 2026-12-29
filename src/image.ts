@@ -4,10 +4,10 @@ import { runCommand } from "./container.ts";
 import { EnvironmentError } from "./errors.ts";
 import { CLI_BIN_NAME } from "./package-meta.ts";
 
-export const IMAGE_REPOSITORY = CLI_BIN_NAME;
+const IMAGE_REPOSITORY = CLI_BIN_NAME;
 
 /** Docker's architecture names, kept aligned with process.arch for local builds. */
-export function hostArch(): "amd64" | "arm64" {
+function hostArch(): "amd64" | "arm64" {
   if (process.arch === "x64") return "amd64";
   if (process.arch === "arm64") return "arm64";
   throw new Error(`unsupported host architecture: ${process.arch}`);
@@ -18,7 +18,7 @@ export function imageTag(version: string, arch = hostArch()): string {
 }
 
 /** The `dsh` executable used for host lookups and version pinning. */
-export function dshBin(): string {
+function dshBin(): string {
   return process.env.DSH_BIN ?? "dsh";
 }
 
@@ -33,15 +33,15 @@ export function dshVersion(command = dshBin()): string {
   return result.stdout.trim().split(/\r?\n/)[0] ?? "";
 }
 
-export function dockerContext(): string {
+function dockerContext(): string {
   return fileURLToPath(new URL("../docker", import.meta.url));
 }
 
-export function imageExists(containerCommand: string[], tag: string): boolean {
+function imageExists(containerCommand: string[], tag: string): boolean {
   return runCommand([...containerCommand, "image", "inspect", tag], 15_000).status === 0;
 }
 
-export function imageVersion(containerCommand: string[], tag: string): string | null {
+function imageVersion(containerCommand: string[], tag: string): string | null {
   const result = runCommand(
     [...containerCommand, "run", "--rm", "--entrypoint", "dsh", tag, "--version"],
     30_000,
@@ -50,7 +50,7 @@ export function imageVersion(containerCommand: string[], tag: string): string | 
   return result.stdout.trim().split(/\r?\n/)[0] ?? null;
 }
 
-export function imagePnpmVersion(containerCommand: string[], tag: string): string | null {
+function imagePnpmVersion(containerCommand: string[], tag: string): string | null {
   const result = runCommand(
     [...containerCommand, "run", "--rm", "--entrypoint", "pnpm", tag, "--version"],
     30_000,
