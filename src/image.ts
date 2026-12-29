@@ -17,8 +17,13 @@ export function imageTag(version: string, arch = hostArch()): string {
   return `${IMAGE_REPOSITORY}:${version}-${arch}`;
 }
 
+/** The `dsh` executable used for host lookups and version pinning. */
+export function dshBin(): string {
+  return process.env.DSH_BIN ?? "dsh";
+}
+
 /** The dsh version the worker image must match. The host's dsh is the source of truth. */
-export function dshVersion(command = "dsh"): string {
+export function dshVersion(command = dshBin()): string {
   const result = runCommand([command, "--version"], 15_000);
   if (result.status !== 0 || result.stdout.trim() === "") {
     throw new EnvironmentError(
