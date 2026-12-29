@@ -20,8 +20,7 @@
   <a href="#examples">Examples</a> ·
   <a href="#configuration">Configuration</a> ·
   <a href="#containers-and-runtimes">Containers</a> ·
-  <a href="#development">Development</a> ·
-  <a href="#releasing">Releasing</a>
+  <a href="#contributing">Contributing</a>
 </p>
 
 </div>
@@ -59,6 +58,8 @@ Build the worker image once for your host DSH version:
 dsh-playground doctor
 dsh-playground image build
 ```
+
+Image tags are derived from your host `dsh --version`. When you upgrade `dsh` on the host later, run `dsh-playground image build` once for the new version so workers keep matching it; you do not need to upgrade this package for a routine DSH update (compatibility baseline is `engines.dsh`).
 
 Create `playground.config.ts`:
 
@@ -163,35 +164,9 @@ The playground calls standard Docker-compatible CLI subcommands (`build`, `run`,
 
 Workers run with a read-only root filesystem and `--cap-drop ALL`. Only the worker's own directories are mounted (never the repository root or your host home). Isolation settings (`hmr` and `client-hmr` off, documents directory) are written to the `$DSH_HOME` patch layer, while your `profile.patch` rows go to the profile patch layer so the Settings page matches.
 
-## Development
+## Contributing
 
-```sh
-vp install
-vp check
-vp test
-vp run build
-```
-
-- Module boundaries and data flow: [docs/architecture.md](./docs/architecture.md)
-- Design decisions: [docs/adr/](./docs/adr/)
-- Project vocabulary and conventions: [GLOSSARY.md](./GLOSSARY.md) and [docs/agents/domain.md](./docs/agents/domain.md)
-
-## Releasing
-
-Maintainers cut releases locally with `bumpp` and publish from GitHub Actions:
-
-1. Run `pnpm release` (or `pnpm release 0.2.0` for a specific version). `preversion` runs `pnpm run ci` first; `bumpp` updates `package.json` using `bump.config.ts`, creates a `chore(release): vX.Y.Z` commit and a `vX.Y.Z` tag (it does not push for you).
-2. Push the commit and tag: `git push --follow-tags`.
-3. Pushing a `v*` tag runs [`.github/workflows/release.yml`](./.github/workflows/release.yml), which runs CI, publishes to npm via **Trusted Publishing (OIDC)** (no `NPM_TOKEN` needed; prerelease versions get the matching npm dist-tag), and generates the GitHub Release notes with [`changelogithub`](https://github.com/antfu/changelogithub) from Conventional Commits.
-
-**One-time npm setup.** npm requires a package to exist before a trusted publisher can be linked to it:
-
-1. Log in on your machine with `npm login` (an account with 2FA enabled) and publish the first version from a clean checkout with `pnpm publish --access public`.
-2. Link GitHub Actions as the trusted publisher with npm CLI >= 11.15.0:
-   `npm trust github dsh-web-profile-playground --repo l246804/dsh-web-profile-playground --file release.yml --allow-publish -y`
-   (or configure it on npmjs.com under **Package settings → Trusted Publisher** with workflow filename `release.yml` and `npm publish` permission enabled).
-
-After that, releases only need step 1 and `git push --follow-tags`. Never set `NODE_AUTH_TOKEN` or `NPM_TOKEN` on the release job so npm uses OIDC.
+Development setup, test commands, architecture notes and the release workflow (`bumpp`, `changelogithub` and npm Trusted Publishing) are documented in [CONTRIBUTING.md](./CONTRIBUTING.md).
 
 ---
 

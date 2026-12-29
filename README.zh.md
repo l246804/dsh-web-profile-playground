@@ -20,8 +20,7 @@
   <a href="#examples">示例</a> ·
   <a href="#configuration">配置</a> ·
   <a href="#containers-and-runtimes">容器运行时</a> ·
-  <a href="#development">开发</a> ·
-  <a href="#releasing">发版</a>
+  <a href="#contributing">贡献指南</a>
 </p>
 
 </div>
@@ -59,6 +58,8 @@ npm install -g dsh-web-profile-playground
 dsh-playground doctor
 dsh-playground image build
 ```
+
+worker 镜像的 tag 取自宿主机的 `dsh --version`。以后你在宿主机升级了 `dsh`，只需再跑一次 `dsh-playground image build` 为新版本打好镜像即可，无需因为常规 DSH 升级而升级本包（只要新 `dsh` 满足本包 `engines.dsh` 声明的兼容范围）。
 
 新建 `playground.config.ts`：
 
@@ -163,35 +164,9 @@ playground 调用的是 Docker 兼容 CLI 的标准子命令（`build`、`run`�
 
 worker 容器以只读根文件系统和 `--cap-drop ALL` 运行，只挂载 worker 自己的目录（绝不挂载仓库根目录或宿主机 home）。core 的隔离设置（关闭 `hmr` 和 `client-hmr`、设置 documents 目录）写入 `$DSH_HOME` 的 patch 层；你的 `profile.patch` 写入 profile 自己的 patch 层，因此设置页显示的模型配置与实际运行一致。
 
-## 开发
+## 贡献指南
 
-```sh
-vp install
-vp check
-vp test
-vp run build
-```
-
-- 模块边界与数据流：[docs/architecture.md](./docs/architecture.md)
-- 设计决策记录：[docs/adr/](./docs/adr/)
-- 项目术语与规范：[GLOSSARY.md](./GLOSSARY.md) 和 [docs/agents/domain.md](./docs/agents/domain.md)
-
-## 发版
-
-维护者在本地用 `bumpp` 创建发版提交，再由 GitHub Actions 完成发布：
-
-1. 执行 `pnpm release`（也可以指定版本，如 `pnpm release 0.2.0`）。`preversion` 会先运行 `pnpm run ci` 做全量检查；通过后 `bumpp` 按 `bump.config.ts` 更新 `package.json`、生成 `chore(release): vX.Y.Z` 提交和 `vX.Y.Z` tag（不会自动推送）。
-2. 确认无误后推送提交和 tag：`git push --follow-tags`。
-3. 推送 `v*` tag 会触发 [`.github/workflows/release.yml`](./.github/workflows/release.yml)：自动跑 CI，通过 **npm Trusted Publishing（OIDC）** 免 token 发布到 npm（预发布版本自动使用对应的 npm dist-tag），并用 [`changelogithub`](https://github.com/antfu/changelogithub) 按 Conventional Commits 自动生成 GitHub Release 说明。
-
-**首次接入 npm 的一次性设置。** npm 要求包在 registry 上存在之后才能绑定 Trusted Publisher：
-
-1. 在你本机终端运行 `npm login`（账号需开启 2FA），在干净的 checkout 上用 `pnpm publish --access public` 发出首个版本（这里用 `pnpm publish` 是因为本仓库 `package.json` 的 `devEngines` 要求包管理器为 pnpm）。
-2. 用 npm CLI >= 11.15.0 把 GitHub Actions 绑定为可信发布方：
-   `npm trust github dsh-web-profile-playground --repo l246804/dsh-web-profile-playground --file release.yml --allow-publish -y`
-   （或者在 npmjs.com 的 **Package settings → Trusted Publisher** 页面手动填写 workflow 文件名 `release.yml`，并勾选允许 `npm publish` 权限。）
-
-完成后，后续每次发版只需执行 `pnpm release` 和 `git push --follow-tags`。注意不要在 release job 里设置 `NODE_AUTH_TOKEN` 或 `NPM_TOKEN`（workflow 中已将 `NODE_AUTH_TOKEN` 置空），确保 npm 走 OIDC 认证。
+开发环境配置、测试命令、架构说明以及发版流程（`bumpp`、`changelogithub` 与 npm Trusted Publishing）见 [CONTRIBUTING.md](./CONTRIBUTING.md)。
 
 ---
 
