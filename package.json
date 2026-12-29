@@ -44,8 +44,14 @@
     },
     "./package.json": "./package.json"
   },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
-    "ci": "vp check && vp run typecheck && vp test && vp run build"
+    "ci": "vp check && vp run typecheck && vp test && vp run build",
+    "preversion": "pnpm run ci",
+    "release": "bumpp",
+    "prepublishOnly": "vp run build"
   },
   "dependencies": {
     "c12": "3.3.4",
@@ -55,6 +61,8 @@
   },
   "devDependencies": {
     "@types/node": "^24.1.0",
+    "bumpp": "12.3.0",
+    "changelogithub": "15.0.5",
     "typescript": "7.0.2",
     "vite-plus": "1.8.0"
   },
@@ -71,7 +79,7 @@
     }
   },
   "engines": {
-    "dsh": ">=0.4.0-alpha.1",
+    "dsh": ">=0.4.0-rc.1",
     "node": "^24.22.3 || >=26.13.1"
   },
   "packageManager": "pnpm@12.15.0"
