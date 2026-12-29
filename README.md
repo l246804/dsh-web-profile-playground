@@ -144,8 +144,8 @@ Exit codes and error envelopes:
 | Outcome | `error.code` | Exit code | Meaning |
 | --- | --- | --- | --- |
 | Success | (no `error`) | 0 | `{ "ok": true, "command": "<name>", "data": { ... } }` |
-| Usage error | `USAGE` | 1 | Unknown flag or subcommand, missing required flag, invalid `--port`, unknown target or scenario id, scenario not allowed for target, worker already exists without `--reset`, worker is busy in another playground process, worker does not exist on `stop`, missing `playground.config` for `list`/`prepare`/`stop` |
-| Config error | `CONFIG` | 1 | `playground.config` or scenario fails schema validation; forbidden or escaping seed path, overlapping files, duplicate or reserved mount target; missing asset/package/mount source; unset `${VAR}` in `env`; corrupt `state.json`; explicitly passed `--config` file not found |
+| Usage error | `USAGE` | 1 | Missing subcommand, unknown flag or subcommand, missing required flag, invalid `--port`, unknown target or scenario id, scenario not allowed for target, worker already exists without `--reset`, worker is busy in another playground process, worker does not exist on `stop` |
+| Config error | `CONFIG` | 1 | Missing `playground.config` for `list`/`prepare`/`stop` (or explicit `--config` file not found); `playground.config` or scenario fails schema validation; forbidden or escaping seed path, overlapping files, duplicate or reserved mount target; missing asset/package/mount source; unset `${VAR}` in `env`; corrupt `state.json` |
 | Environment error | `ENVIRONMENT` | 2 | Container CLI not runnable, `dsh` version unreadable, worker image missing or mismatched, profile setup container failed, `stop` cannot stop container, or an unexpected OS/command failure |
 | Startup failure | `START_FAILED` | 2 | Worker container exited before reporting its URL, or its URL did not answer HTTP within the timeout |
 | Internal error | `INTERNAL` | 1 | An unexpected error not covered above. Full stack trace is printed to stderr. |

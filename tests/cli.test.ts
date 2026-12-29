@@ -311,7 +311,23 @@ describe("cli --json contract end to end", () => {
     expect(rootHelp.stdout).toContain("prepare");
   }, 15_000);
 
-  it("runs doctor without a playground.config file and maps missing config on list to USAGE JSON", async () => {
+  it("exits 1 with plain help on stderr and no internal error line when run without a subcommand", async () => {
+    const dir = tempDir();
+    const rootBare = await runCli(dir, process.env, []);
+    expect(rootBare.status).toBe(1);
+    expect(rootBare.stdout).toBe("");
+    expect(rootBare.stderr).toContain("Usage: dsh-playground");
+    expect(rootBare.stderr).not.toContain("(outputHelp)");
+    expect(rootBare.stderr).not.toContain("dsh-playground: ");
+
+    const imageBare = await runCli(dir, process.env, ["image"]);
+    expect(imageBare.status).toBe(1);
+    expect(imageBare.stdout).toBe("");
+    expect(imageBare.stderr).toContain("Usage: dsh-playground image");
+    expect(imageBare.stderr).not.toContain("(outputHelp)");
+  }, 15_000);
+
+  it("runs doctor without a playground.config file and maps missing config on list to CONFIG JSON", async () => {
     const dir = tempDir();
     const bin = writeFakeBinaries(dir);
     const env = { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` };
@@ -324,7 +340,7 @@ describe("cli --json contract end to end", () => {
     expect(list.status).toBe(1);
     const listJson = oneJson(list.stdout);
     expect(listJson.ok).toBe(false);
-    expect(["USAGE", "CONFIG"]).toContain((listJson.error as { code: string }).code);
+    expect((listJson.error as { code: string }).code).toBe("CONFIG");
   }, 30_000);
 
   it("reports corrupt state.json as CONFIG in one line for list", async () => {

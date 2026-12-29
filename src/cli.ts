@@ -350,11 +350,23 @@ async function main(argv: string[]): Promise<void> {
       const knownNames = ["doctor", "image", "list", "prepare", "stop"];
       const first = argv.find((arg) => knownNames.includes(arg)) ?? CLI_BIN_NAME;
       const label = first === "image" && argv.includes("build") ? "image build" : first;
-      reportFailure(
-        label,
-        new UsageError(error.message.replace(/^error:\s*/, "")),
-        argv.includes("--json") || argv.includes("--json=true"),
-      );
+      const wantsJson = argv.includes("--json") || argv.includes("--json=true");
+      if (error.code === "commander.help") {
+        // Missing subcommand: commander already printed its help text to stderr.
+        if (wantsJson) {
+          printJson({
+            ok: false,
+            command: label,
+            error: {
+              code: "USAGE",
+              message: "missing subcommand; run with --help to see commands",
+            },
+          });
+        }
+        process.exitCode = 1;
+        return;
+      }
+      reportFailure(label, new UsageError(error.message.replace(/^error:\s*/, "")), wantsJson);
       return;
     }
     reportFailure(CLI_BIN_NAME, error, argv.includes("--json") || argv.includes("--json=true"));
