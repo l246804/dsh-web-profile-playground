@@ -20,21 +20,8 @@ export const CONTAINER_LAYOUT = {
   runtime: "/dsh/runtime",
 } as const;
 
-/** Profile-specific directory inside DSH_HOME (web profile). */
-export const CONTAINER_PROFILE_DIR = `${CONTAINER_LAYOUT.dshHome}/profiles/${WORKER_PROFILE_NAME}`;
-
-/** Names of the four seed roots a target or scenario may write into. */
-export type SeedRoot = "workspace" | "dshHome" | "home" | "profileHome";
-
-/** Container directory that each seed root writes into. */
-export const SEED_ROOT_PATHS: Record<SeedRoot, string> = {
-  workspace: CONTAINER_LAYOUT.workspace,
-  dshHome: CONTAINER_LAYOUT.dshHome,
-  home: CONTAINER_LAYOUT.home,
-  profileHome: CONTAINER_PROFILE_DIR,
-};
-
-export type NetworkMode = "bridge" | "host";
+export const NETWORK_MODES = ["bridge", "host"] as const;
+export type NetworkMode = (typeof NETWORK_MODES)[number];
 
 export interface ContainerMount {
   source: string;

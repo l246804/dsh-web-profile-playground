@@ -3,13 +3,12 @@ import { dirname, resolve } from "node:path";
 import { loadConfig } from "c12";
 import { z } from "zod";
 
+import { NETWORK_MODES, type NetworkMode } from "./container.ts";
 import { ConfigError } from "./errors.ts";
 import { SeedFields } from "./seed.ts";
 
-export { ConfigError, PlaygroundError, UsageError } from "./errors.ts";
-
-export const NetworkModeSchema = z.enum(["bridge", "host"]);
-export type NetworkMode = z.infer<typeof NetworkModeSchema>;
+export type { NetworkMode };
+export const NetworkModeSchema = z.enum(NETWORK_MODES);
 
 /** A target is nothing but a named seed; the scenario seed merges on top of it. */
 export const TargetSchema = z.strictObject(SeedFields.shape);
@@ -20,7 +19,6 @@ export const RuntimeConfigSchema = z.strictObject({
   stateDir: z.string().min(1).default(".dsh-playground"),
   networkMode: NetworkModeSchema.default("bridge"),
 });
-export type RuntimeConfig = z.infer<typeof RuntimeConfigSchema>;
 
 export const PlaygroundConfigSchema = z.strictObject({
   runtime: RuntimeConfigSchema,

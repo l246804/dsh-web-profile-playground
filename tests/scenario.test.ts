@@ -4,13 +4,8 @@ import { join, resolve } from "node:path";
 
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import {
-  defineScenario,
-  loadScenarioById,
-  loadScenarios,
-  parseScenario,
-  ScenarioError,
-} from "../src/scenario.ts";
+import { defineScenario, loadScenarioById, loadScenarios, parseScenario } from "../src/scenario.ts";
+import { ScenarioError } from "../src/errors.ts";
 
 describe("defineScenario", () => {
   it("types and returns the scenario unchanged", () => {
@@ -213,6 +208,24 @@ describe("loadScenarios", () => {
 
     expect(scenarios.map((scenario) => scenario.id)).toEqual(["alpha", "beta"]);
     expect(scenarios[0]?.file).toBe(resolve(alpha));
+  });
+
+  it("excludes files matched by a negated glob pattern", async () => {
+    const dir = makeTempDir();
+    writeScenario(dir, "alpha.ts", { id: "alpha", steps: [{ text: "one" }], rubric: "r" });
+    writeScenario(dir, "draft-wip.ts", {
+      id: "draft-wip",
+      steps: [{ text: "two" }],
+      rubric: "r",
+    });
+
+    const scenarios = await loadScenarios({
+      configDir: dir,
+      scenarios: ["./scenarios/**/*.ts", "!./scenarios/draft-*.ts"],
+      targets: {},
+    });
+
+    expect(scenarios.map((scenario) => scenario.id)).toEqual(["alpha"]);
   });
 
   it("returns an empty list when no glob matches", async () => {

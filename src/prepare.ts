@@ -69,6 +69,9 @@ export interface PrepareWorkerOptions {
 }
 
 const DEFAULT_TIMEOUT_MS = 120_000;
+/** Timeout for a container CLI call that returns without waiting for the worker URL. */
+const COMMAND_TIMEOUT_MS = 120_000;
+const SETUP_TIMEOUT_MS = 300_000;
 const POLL_MS = 250;
 
 function sleep(ms: number): Promise<void> {
@@ -87,7 +90,7 @@ function inside(root: string, relativePath: string): string {
 }
 
 /** Resolve a seed asset or mount source relative to configDir, refusing broad system roots. */
-function sourceInside(configDir: string, source: string): string {
+function resolveSourcePath(configDir: string, source: string): string {
   if (isAbsolute(source))
     throw new ConfigError(`asset or mount source must be relative: ${source}`);
   const full = resolve(configDir, source);
@@ -110,24 +113,31 @@ function makeReadOnly(target: string): void {
   chmodSync(target, 0o555);
 }
 
-function applySeedFiles(root: string, files: Record<string, string>): void {
-  for (const [name, content] of Object.entries(files)) {
+function applyFileSeed(
+  config: ResolvedPlaygroundConfig,
+  seed: NormalizedFileSeed,
+  root: string,
+  forbiddenPaths: readonly string[],
+): void {
+  for (const forbidden of forbiddenPaths) {
+    if (Object.hasOwn(seed.files, forbidden) || Object.hasOwn(seed.assets, forbidden)) {
+      throw new ConfigError(
+        forbidden === "cordis.patch.yml"
+          ? `seed writes "${forbidden}" directly; use profile.patch to configure patch rows instead`
+          : `seed writes "${forbidden}" directly; use profile.packages to install profile packages instead`,
+      );
+    }
+  }
+  for (const [name, content] of Object.entries(seed.files)) {
     const target = inside(root, name);
     if (existsSync(target)) throw new ConfigError(`seed file already exists: ${name}`);
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, content, "utf8");
   }
-}
-
-function applySeedAssets(
-  config: ResolvedPlaygroundConfig,
-  root: string,
-  assets: NormalizedFileSeed["assets"],
-): void {
-  for (const [name, asset] of Object.entries(assets)) {
+  for (const [name, asset] of Object.entries(seed.assets)) {
     const spec = typeof asset === "string" ? { source: asset } : asset;
     const target = inside(root, name);
-    const source = sourceInside(config.configDir, spec.source);
+    const source = resolveSourcePath(config.configDir, spec.source);
     if (!existsSync(source)) throw new ConfigError(`seed asset does not exist: ${spec.source}`);
     if (existsSync(target)) throw new ConfigError(`seed file already exists: ${name}`);
     mkdirSync(dirname(target), { recursive: true });
@@ -135,23 +145,6 @@ function applySeedAssets(
     else copyFileSync(source, target);
     if (spec.readonly === true) makeReadOnly(target);
   }
-}
-
-function applyFileSeed(
-  config: ResolvedPlaygroundConfig,
-  seed: NormalizedFileSeed,
-  root: string,
-  forbiddenPaths: readonly string[] = [],
-): void {
-  for (const forbidden of forbiddenPaths) {
-    if (Object.hasOwn(seed.files, forbidden) || Object.hasOwn(seed.assets, forbidden)) {
-      throw new ConfigError(
-        `seed writes "${forbidden}" directly; use profile.patch to configure patch rows instead`,
-      );
-    }
-  }
-  applySeedFiles(root, seed.files);
-  applySeedAssets(config, root, seed.assets);
 }
 
 /**
@@ -163,8 +156,8 @@ export function seedWorkspace(
   seed: MergedSeed,
   paths: WorkerPaths,
 ): void {
-  applyFileSeed(config, seed.workspace, paths.workspace);
-  applyFileSeed(config, seed.home, paths.home);
+  applyFileSeed(config, seed.workspace, paths.workspace, []);
+  applyFileSeed(config, seed.home, paths.home, []);
   applyFileSeed(config, seed.dshHome, paths.dshHome, ["cordis.patch.yml"]);
 }
 
@@ -247,7 +240,7 @@ function runSetupContainer(
   args.splice(imageIndex, 1, "--entrypoint", "sh", spec.image, "-c", script);
 
   try {
-    const result = runCommand([...config.runtime.containerCommand, ...args], 300_000);
+    const result = runCommand([...config.runtime.containerCommand, ...args], SETUP_TIMEOUT_MS);
     if (result.status !== 0) {
       throw new EnvironmentError(
         `worker profile setup failed (status ${result.status}): ${result.stderr || result.stdout}`,
@@ -263,7 +256,7 @@ export function resolveSeedMounts(
   seed: MergedSeed,
 ): ContainerMount[] {
   return seed.mounts.map((mount) => {
-    const source = sourceInside(config.configDir, mount.source);
+    const source = resolveSourcePath(config.configDir, mount.source);
     if (!existsSync(source)) throw new ConfigError(`mount source does not exist: ${mount.source}`);
     return { source, target: mount.target, readonly: mount.readonly ?? true };
   });
@@ -305,11 +298,6 @@ async function findFreePort(): Promise<number> {
   });
 }
 
-function containerLogs(command: string[], name: string): string {
-  const result = runCommand([...command, "logs", name], 15_000);
-  return `${result.stdout}${result.stderr}`;
-}
-
 /** Stop and remove a container. Fail when it is still there after both commands fail. */
 export function stopContainer(command: string[], name: string): void {
   const stop = runCommand([...command, "stop", "-t", "10", name], 20_000);
@@ -346,18 +334,18 @@ export async function waitForUrl(
   logFile: string,
   hostPort: number,
   timeoutMs: number,
-  fetchImpl: typeof fetch = fetch,
 ): Promise<string> {
   const deadline = Date.now() + timeoutMs;
   let log = "";
   while (Date.now() < deadline) {
-    log = containerLogs(command, name);
+    const logs = runCommand([...command, "logs", name], 15_000);
+    log = `${logs.stdout}${logs.stderr}`;
     const found = findDshUrl(log);
     if (found !== null) {
       const url = normalizeDshUrl(found, hostPort);
       writeFileSync(logFile, `${log}\n`);
       const remaining = Math.max(0, deadline - Date.now());
-      if (await waitForHttpReady(url, remaining, fetchImpl)) return url;
+      if (await waitForHttpReady(url, remaining)) return url;
       throw new StartFailedError(
         `container ${name} reported ${url} but did not answer in ${timeoutMs}ms: ${log.trim()}`,
       );
@@ -394,7 +382,7 @@ async function startContainer(
   try {
     const result = runCommand(
       [...config.runtime.containerCommand, ...dockerRunArgs(spec)],
-      120_000,
+      COMMAND_TIMEOUT_MS,
     );
     if (result.status !== 0) {
       throw new StartFailedError(`container start failed: ${result.stderr || result.stdout}`);
@@ -456,9 +444,6 @@ export async function prepareWorker(options: PrepareWorkerOptions): Promise<Prep
     if (existing !== null && !reset) {
       throw new UsageError(`worker ${key} exists (${existing.status}); use --reset to rebuild`);
     }
-    if (existing === null && existsSync(paths.root) && !reset) {
-      throw new UsageError(`worker ${key} exists; use --reset to rebuild`);
-    }
     let archiveDir: string | undefined;
     if (reset) {
       stopContainer(config.runtime.containerCommand, name);
@@ -493,7 +478,7 @@ export async function prepareWorker(options: PrepareWorkerOptions): Promise<Prep
       try {
         markFailed(paths, message);
       } catch {
-        // If no state was written, leave the directory for inspection.
+        // Best effort: never hide the original error if the failed state cannot be written.
       }
       throw error;
     }

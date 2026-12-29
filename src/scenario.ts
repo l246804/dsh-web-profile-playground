@@ -1,14 +1,13 @@
-import { globSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { globSync } from "tinyglobby";
 import { z } from "zod";
 
 import type { ResolvedPlaygroundConfig } from "./config.ts";
 import { ScenarioError } from "./errors.ts";
 import { SeedFields } from "./seed.ts";
-
-export { ScenarioError };
 
 export const ScenarioStepSchema = z.strictObject({
   text: z.string().min(1),
@@ -72,13 +71,12 @@ async function importScenarioFile(file: string): Promise<unknown> {
 }
 
 function scenarioFiles(config: ScenarioConfig): string[] {
-  const files = new Set<string>();
-  for (const pattern of config.scenarios) {
-    for (const match of globSync(pattern, { cwd: config.configDir })) {
-      files.add(resolve(config.configDir, match));
-    }
-  }
-  return [...files].sort();
+  const matched = globSync(config.scenarios, {
+    cwd: config.configDir,
+    absolute: false,
+    onlyFiles: true,
+  });
+  return [...new Set(matched.map((match) => resolve(config.configDir, match)))].sort();
 }
 
 function assertKnownTargets(scenario: LoadedScenario, targets: Record<string, unknown>): void {
@@ -91,15 +89,7 @@ function assertKnownTargets(scenario: LoadedScenario, targets: Record<string, un
   }
 }
 
-export async function loadScenarios(
-  config: ScenarioConfig,
-  options: { ids?: string[] } = {},
-): Promise<LoadedScenario[]> {
-  if (options.ids !== undefined) {
-    const scenarios: LoadedScenario[] = [];
-    for (const id of options.ids) scenarios.push(await loadScenarioById(config, id));
-    return scenarios;
-  }
+export async function loadScenarios(config: ScenarioConfig): Promise<LoadedScenario[]> {
   const files = scenarioFiles(config);
   const scenarios: LoadedScenario[] = [];
   const ids = new Map<string, string>();
@@ -136,7 +126,7 @@ export async function loadScenarioById(
       );
     }
     if (matches.length === 1) {
-      const scenario = matches[0] as LoadedScenario;
+      const scenario = matches[0];
       assertKnownTargets(scenario, config.targets);
       return scenario;
     }

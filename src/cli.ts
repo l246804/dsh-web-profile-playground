@@ -7,10 +7,10 @@ import { PlaygroundError, UsageError } from "./errors.ts";
 import { buildImage, dshVersion, imageProblems } from "./image.ts";
 import {
   CLI_BIN_NAME,
-  MIN_NODE_VERSION,
+  NODE_ENGINE_RANGE,
   PACKAGE_DESCRIPTION,
   PACKAGE_VERSION,
-  versionAtLeast,
+  satisfiesNodeEngine,
 } from "./package-meta.ts";
 import { prepareWorker, stopWorker } from "./prepare.ts";
 import { loadScenarioById, loadScenarios } from "./scenario.ts";
@@ -23,10 +23,6 @@ interface CommonArgs {
 }
 
 type Check = { name: string; ok: boolean; detail: string };
-
-function asJson(value: unknown): boolean {
-  return value === true;
-}
 
 function printJson(value: unknown): void {
   process.stdout.write(`${JSON.stringify(value)}\n`);
@@ -56,11 +52,11 @@ async function readConfig(args: CommonArgs): Promise<ResolvedPlaygroundConfig> {
 
 function checkNodeVersion(): Check {
   const current = process.versions.node;
-  const ok = versionAtLeast(current, MIN_NODE_VERSION);
+  const ok = satisfiesNodeEngine(current);
   return {
     name: "node",
     ok,
-    detail: ok ? current : `${current} (requires >=${MIN_NODE_VERSION})`,
+    detail: ok ? current : `${current} (requires ${NODE_ENGINE_RANGE})`,
   };
 }
 
@@ -77,7 +73,7 @@ function parsePort(value: string | undefined): number | undefined {
 }
 
 async function runDoctor(args: CommonArgs): Promise<void> {
-  const json = asJson(args.json);
+  const json = args.json === true;
   const skillPath = skillFilePath();
   try {
     const config = await readConfig(args);
@@ -143,7 +139,7 @@ const doctor = defineCommand({
     config: { type: "string", description: "Path to playground.config.*" },
     json: { type: "boolean", description: "Print one JSON object" },
   },
-  run: ({ args }) => runDoctor(args as CommonArgs),
+  run: ({ args }) => runDoctor(args),
 });
 
 const imageBuild = defineCommand({
@@ -153,9 +149,9 @@ const imageBuild = defineCommand({
     json: { type: "boolean", description: "Print one JSON object" },
   },
   async run({ args }) {
-    const json = asJson(args.json);
+    const json = args.json === true;
     try {
-      const config = await readConfig(args as CommonArgs);
+      const config = await readConfig(args);
       const tag = buildImage(config.runtime.containerCommand);
       if (json) printJson({ ok: true, command: "image build", data: { image: tag } });
       else console.log(tag);
@@ -177,9 +173,9 @@ const list = defineCommand({
     json: { type: "boolean", description: "Print one JSON object" },
   },
   async run({ args }) {
-    const json = asJson(args.json);
+    const json = args.json === true;
     try {
-      const config = await readConfig(args as CommonArgs);
+      const config = await readConfig(args);
       const scenarios = await loadScenarios(config);
       const states = listWorkerStates(config.runtime.stateDir);
       const skillPath = skillFilePath();
@@ -223,10 +219,10 @@ const prepare = defineCommand({
     json: { type: "boolean", description: "Print one JSON object" },
   },
   async run({ args }) {
-    const json = asJson(args.json);
+    const json = args.json === true;
     try {
-      const config = await readConfig(args as CommonArgs);
-      const hostPort = parsePort(args.port as string | undefined);
+      const config = await readConfig(args);
+      const hostPort = parsePort(args.port);
       const scenario = args.scenario ? await loadScenarioById(config, args.scenario) : null;
       const result = await prepareWorker({
         config,
@@ -277,9 +273,9 @@ const stop = defineCommand({
     json: { type: "boolean", description: "Print one JSON object" },
   },
   async run({ args }) {
-    const json = asJson(args.json);
+    const json = args.json === true;
     try {
-      const config = await readConfig(args as CommonArgs);
+      const config = await readConfig(args);
       let keys: string[];
       if (args.all) {
         keys = listWorkerStates(config.runtime.stateDir).map((state) => state.key);

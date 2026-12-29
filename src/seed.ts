@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { CONTAINER_LAYOUT, SEED_ROOT_PATHS, type SeedRoot } from "./container.ts";
+import { CONTAINER_LAYOUT } from "./container.ts";
 import { ConfigError } from "./errors.ts";
 
 const PatchOverrideSchema = z
@@ -37,19 +37,13 @@ export const FileSeedSchema = z.strictObject({
 });
 export type FileSeed = z.infer<typeof FileSeedSchema>;
 
-/** Ordered list of the four seed roots that take `{ files, assets }`. */
-export const SEED_ROOTS = [
-  "workspace",
-  "dshHome",
-  "home",
-  "profileHome",
-] as const satisfies readonly SeedRoot[];
+/** The four seed roots that take `{ files, assets }`. */
+export type SeedRoot = "workspace" | "dshHome" | "home" | "profileHome";
 
 export const ProfileSeedSchema = z.strictObject({
   packages: z.array(z.string().min(1)).optional(),
   patch: z.array(PatchRowSchema).optional(),
 });
-export type ProfileSeed = z.infer<typeof ProfileSeedSchema>;
 
 const RESERVED_MOUNT_TARGETS = new Set<string>([
   CONTAINER_LAYOUT.documents,
@@ -134,62 +128,41 @@ export function patchRowId(row: { id?: string }): string | undefined {
   return row.id;
 }
 
-type FileEntry = { kind: "inline"; value: string } | { kind: "asset"; value: SeedAsset };
-
 function mergeRootFiles(
   root: SeedRoot,
   target: FileSeed | undefined,
   scenario: FileSeed | undefined,
 ): NormalizedFileSeed {
-  const merged = new Map<string, { group: "files" | "assets"; entry: FileEntry }>();
-  const add = (
-    key: string,
-    group: "files" | "assets",
-    entry: FileEntry,
-    fromScenario: boolean,
-  ): void => {
-    const mapKey = `${group}\0${key}`;
-    const existing = merged.get(mapKey);
-    if (existing !== undefined) {
-      if (!fromScenario) {
-        throw new ConfigError(`seed path conflict within target: "${key}" is declared twice`);
-      }
-      throw new ConfigError(
-        `seed conflict: ${root}.${group} path "${key}" is declared by both the target and the scenario`,
-      );
-    }
-    // Also reject an inline file colliding with an asset at the same destination path.
-    const otherGroup = group === "files" ? "assets" : "files";
-    if (merged.has(`${otherGroup}\0${key}`)) {
+  const files: Record<string, string> = {};
+  const assets: Record<string, SeedAsset> = {};
+
+  const claim = (key: string, fromScenario: boolean): void => {
+    if (Object.hasOwn(files, key) || Object.hasOwn(assets, key)) {
       throw new ConfigError(
         fromScenario
           ? `seed conflict: ${root} path "${key}" is declared by both the target and the scenario`
-          : `seed conflict within ${root}: "${key}" is declared in both files and assets`,
+          : `seed conflict within ${root}: "${key}" is declared twice`,
       );
     }
-    merged.set(mapKey, { group, entry });
   };
 
-  for (const [path, content] of Object.entries(target?.files ?? {})) {
-    add(path, "files", { kind: "inline", value: content }, false);
+  for (const [key, content] of Object.entries(target?.files ?? {})) {
+    claim(key, false);
+    files[key] = content;
   }
-  for (const [path, asset] of Object.entries(target?.assets ?? {})) {
-    add(path, "assets", { kind: "asset", value: asset }, false);
+  for (const [key, asset] of Object.entries(target?.assets ?? {})) {
+    claim(key, false);
+    assets[key] = asset;
   }
-  for (const [path, content] of Object.entries(scenario?.files ?? {})) {
-    add(path, "files", { kind: "inline", value: content }, true);
+  for (const [key, content] of Object.entries(scenario?.files ?? {})) {
+    claim(key, true);
+    files[key] = content;
   }
-  for (const [path, asset] of Object.entries(scenario?.assets ?? {})) {
-    add(path, "assets", { kind: "asset", value: asset }, true);
+  for (const [key, asset] of Object.entries(scenario?.assets ?? {})) {
+    claim(key, true);
+    assets[key] = asset;
   }
-
-  const result: NormalizedFileSeed = { files: {}, assets: {} };
-  for (const [mapKey, { group, entry }] of merged) {
-    const path = mapKey.slice(mapKey.indexOf("\0") + 1);
-    if (group === "files") result.files[path] = (entry as { value: string }).value;
-    else result.assets[path] = (entry as { value: SeedAsset }).value;
-  }
-  return result;
+  return { files, assets };
 }
 
 function mergeUserPatch(target: readonly PatchRow[], scenario: readonly PatchRow[]): PatchRow[] {
@@ -265,16 +238,6 @@ export function mergeSeeds(target: Seed | undefined, scenario?: Seed): MergedSee
     mounts: mergeMounts(target?.mounts, scenario?.mounts),
   };
 }
-
-/** Host path inside WorkerPaths corresponding to each seed root. */
-export const HOST_ROOT_KEYS = {
-  workspace: "workspace",
-  dshHome: "dshHome",
-  home: "home",
-  profileHome: "profileHome",
-} as const;
-
-export { SEED_ROOT_PATHS };
 
 /**
  * Split user patch rows into the two file layers DSH reads. User rows go to the profile

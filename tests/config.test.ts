@@ -4,12 +4,8 @@ import { join, resolve } from "node:path";
 
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import {
-  ConfigError,
-  defineConfig,
-  loadPlaygroundConfig,
-  parsePlaygroundConfig,
-} from "../src/config.ts";
+import { defineConfig, loadPlaygroundConfig, parsePlaygroundConfig } from "../src/config.ts";
+import { ConfigError } from "../src/errors.ts";
 
 const tempDirs: string[] = [];
 
