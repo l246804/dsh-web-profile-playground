@@ -337,7 +337,7 @@ Four complete, runnable projects live in the [Examples overview](./examples/READ
 
 | Example | What it shows | Needs model key | Pack plugin first |
 | --- | --- | --- | --- |
-| [01 Manual preview](./examples/01-manual-preview/README.md) | Manual previews with `clean` and `seeded` targets (Chinese locale, permission preset, seeded files). | No | No |
+| [01 Manual preview](./examples/01-manual-preview/README.md) | Manual previews with `clean` and `seeded` targets (Chinese locale, permission preset, seeded files). | Only for chat | No |
 | [02 Scenario basics](./examples/02-scenario-basics/README.md) | Basic scenarios: steps, rubric, workspace seeds, screenshot markers, and Settings checks. | Yes | No |
 | [03 Plugin sandbox](./examples/03-plugin-sandbox/README.md) | Preinstalling plugin `.tgz` via `profile.packages`, or installing plugins in a running page. | Depends on steps | Yes (for preinstall) |
 | [04 Custom profile](./examples/04-custom-profile/README.md) | Custom agent preset, custom tool plugin, read-only team skills mount, and a plugin-side report script. | Yes | Yes |

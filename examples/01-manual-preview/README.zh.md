@@ -2,41 +2,63 @@
 
 <p><a href="./README.md">English</a> · 中文</p>
 
-不带场景的手动预览，用来对比纯基线环境与带种子配置的环境。
+一个带 `clean` 与 `seeded` 两个目标的手动预览示例。
 
-共用前提、在本仓库中调用命令行的方式以及验证流程见[示例总览](../README.zh.md)与随包的[验证技能](../../skills/dsh-web-profile-playground/SKILL.zh.md)。
+共用前提和命令入口见[示例总览](../README.zh.md)。
 
-## 文件
+## 演示内容
+
+不带 `--scenario` 启动任一目标，打开返回的页面自己操作。`clean` 只有核心隔离基线。`seeded` 额外加入工作区文件、DSH 家目录文件、容器操作系统家目录下的点文件、profile patch 和凭据。
+
+## 文件与配置
 
 - `playground.config.ts`：`defineConfig` 入口，场景列表 `scenarios` 为空数组。
-- `targets.ts`：`clean` 和 `seeded` 两个目标。
-- `env.ts`：加载本目录的 `.env`、`apiKeyEnv` 和 `containerCommand`，其中 `containerCommand` 读取 `PLAYGROUND_CONTAINER_COMMAND`。
+- `targets.ts`：定义 `clean` 和 `seeded` 两个目标。
+- `env.ts`：加载本目录的 `.env`，导出 `apiKeyEnv` 和 `containerCommand`，其中 `containerCommand` 读取 `PLAYGROUND_CONTAINER_COMMAND`。
+- `fixtures/hello.txt`：由 `seeded` 目标复制进工作区的资产文件。
 
-## 两个目标
+### 两个目标
 
 | 目标 | 内容 |
 | --- | --- |
-| `clean` | 空种子配置，只有核心隔离基线 |
-| `seeded` | 工作区文本文件与资产文件、`$DSH_HOME/AGENTS.md`、容器操作系统家目录下的 `.profile`、`profile.patch` 和 `env` |
+| `clean` | 空种子配置（`{}`），只有核心隔离基线 |
+| `seeded` | 工作区 `README.md` 与 `notes/todo.md`、资产 `fixtures/hello.txt`、`$DSH_HOME/AGENTS.md`、`~/.profile`、`profile.patch` 与 `env` |
 
-`seeded` 目标的 `profile.patch` 做两件事：
+`seeded` 目标的 `profile.patch` 设置两项内容：
 
-- 把 `locale` 设为 `{ preference: "zh" }`，让界面显示中文。
-- 把 `permission` 的 `defaultPreset` 设为 `unattended`，对应 `sandbox: "workspace-write"` 与 `approval: "never"`。
+- `locale` 设为 `{ preference: "zh" }`，让界面显示中文。
+- `permission` 的 `defaultPreset` 设为 `unattended`（`sandbox: "workspace-write"`、`approval: "never"`）。
 
 想换默认模型，按 `targets.ts` 里的注释取消 `agent-default-model` 那一行的注释。
 
-## 运行示例
+## 运行与验证
 
-在本目录用仓库里构建好的命令行工具，不带 `--scenario` 启动任一目标：
+按[示例总览](../README.zh.md)完成共用构建后，在本目录执行。
 
-```sh
-node ../../dist/cli.mjs prepare --target clean
-node ../../dist/cli.mjs prepare --target seeded
-```
+1. 不带 `--scenario` 启动目标：
 
-如果是在已把 `dsh-web-profile-playground` 装为开发依赖的其他项目里运行，把 `node ../../dist/cli.mjs` 换成 `pnpm exec dsh-wpp` 即可。在浏览器里打开实例网址手动操作。完成后，在本仓库用 `node ../../dist/cli.mjs stop --target clean` 停止，在其他项目中用 `pnpm exec dsh-wpp stop --target clean` 停止对应目标。需要重建某个目标并保留旧文件归档时，给 `prepare` 加上 `--reset`，停止与重置规则按[验证技能](../../skills/dsh-web-profile-playground/SKILL.zh.md)执行。
+   ```sh
+   node ../../dist/cli.mjs prepare --target clean
+   ```
 
-## 传 DEEPSEEK_API_KEY
+   完成标志：`prepare` 退出码为 0，并打印 `worker <key>: <url>`。
 
-`seeded` 只在宿主存在 `DEEPSEEK_API_KEY` 时，才通过 `env` 把 `${DEEPSEEK_API_KEY}` 传进容器。宿主可以设置该环境变量，也可以把 `.env.example` 复制为 `.env` 并填好。没有密钥时 `env` 是空对象，页面照样能打开，但会话缺少模型凭据。`.env` 里不要写 `DSH_HOME` 这类启动变量。
+2. 在浏览器里打开实例网址自己操作页面。
+   完成标志：页面加载完成，并显示所选目标的工作区。
+
+3. 完成后停止工作实例：
+
+   ```sh
+   node ../../dist/cli.mjs stop --target clean
+   ```
+
+   完成标志：`stop` 退出码为 0，并打印 `stopped <key>`。
+
+4. 需要重建工作实例并保留旧文件时，给 `prepare` 加 `--reset`。旧工作实例目录会先移到 `stateDir/archive/` 下。
+   完成标志：`prepare` 打印新的实例网址；存在旧工作实例时还会打印一行 `archived <path>`。
+
+要运行带种子配置的环境，把上述命令中的 `--target clean` 换成 `--target seeded`。
+
+## 模型凭据
+
+按[示例总览](../README.zh.md)的说明，把 `.env.example` 复制为 `.env` 并填入 `DEEPSEEK_API_KEY`，或在终端导出该变量。宿主机存在密钥时，`seeded` 才通过 `env` 传入 `${DEEPSEEK_API_KEY}`。没有密钥时 `env` 是 `{}`：页面照样能打开，会话缺少模型凭据。

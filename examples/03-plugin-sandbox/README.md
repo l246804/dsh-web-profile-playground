@@ -2,35 +2,67 @@
 
 <p>English · <a href="./README.zh.md">中文</a></p>
 
-This example packs your own plugin into a tarball and preinstalls it into a target through `profile.packages`. It also shows how to install a plugin from the running Web page.
+A plugin sandbox example that preinstalls a packed plugin tarball and also installs plugins from a running Web page.
 
-Shared prerequisites, CLI entry points and the workflow for browser operations and evidence collection are in the [Examples overview](../README.md) and the [verification skill](../../skills/dsh-web-profile-playground/SKILL.md).
+Shared prerequisites and CLI entry points are in the [Examples overview](../README.md). Run scenarios with the [verification skill](../../skills/dsh-web-profile-playground/SKILL.md), or run `node ../../dist/cli.mjs skill` to print its path.
 
-## Files
+## What it shows
 
-- `plugin/`: a minimal DSH bundle plugin. Its `package.json` declares `dsh.manifestVersion` and `dsh.bundle.patch`. `cordis.patch.yml` uses `insert` to add a `dsh-playground-hello` row. `index.js` is a minimal Cordis plugin.
-- `scripts/pack-plugin.mjs`: packs `plugin/` into `vendor/` using `pnpm pack` or the command named by `PLAYGROUND_PACK_COMMAND`. The expected tarball filename in the script, the version in `plugin/package.json` and the `packages` path in `playground.config.ts` are all tied to the same filename, so bumping the plugin version requires updating all three together.
-- `playground.config.ts`: defines `baseline` (empty) and `withPlugin`, which preinstalls the tarball via `profile.packages`.
-- `scenarios/plugin-installed.ts`: restricts `targets` to `withPlugin` and checks that the plugin manager page lists `dsh-playground-hello` as installed and enabled.
+`playground.config.ts` defines two targets. `withPlugin` preinstalls the packed `dsh-playground-hello` tarball via `profile.packages`; `baseline` starts empty for comparison. The `plugin-installed` scenario runs only on `withPlugin` and checks that the plugin manager lists the plugin as installed and enabled.
 
-## Pack first, then prepare
+## Files and configuration
 
-`profile.packages` requires plugin tarballs that already exist. Pack the plugin in this directory first, then prepare the scenario with the built CLI in this repository and follow the [verification skill](../../skills/dsh-web-profile-playground/SKILL.md) to drive and verify it:
+- `plugin/`: a minimal DSH bundle plugin. `package.json` declares `dsh.manifestVersion` and `dsh.bundle.patch`, `cordis.patch.yml` uses `insert` to add a `dsh-playground-hello` row, and `index.js` is a minimal Cordis plugin that logs load and unload.
+- `scripts/pack-plugin.mjs`: packs `plugin/` into `vendor/` with `pnpm pack` or the command named by `PLAYGROUND_PACK_COMMAND`. The script's expected tarball filename, the version in `plugin/package.json` and the `packages` path in `playground.config.ts` all name the same file `vendor/dsh-playground-hello-0.1.0.tgz`; bump the version in all three places together.
+- `playground.config.ts`: defines `baseline` and `withPlugin`; `withPlugin` preinstalls `./vendor/dsh-playground-hello-0.1.0.tgz`.
+- `scenarios/plugin-installed.ts`: id `plugin-installed`; targets `withPlugin`; checks the plugin manager lists `dsh-playground-hello` as installed and enabled, then asks a session whether the plugin is loaded.
 
-```sh
-node scripts/pack-plugin.mjs
-node ../../dist/cli.mjs prepare --target withPlugin --scenario plugin-installed
-```
+## Run and verify
 
-In a separate project that depends on this package, use `pnpm exec dsh-wpp` in place of `node ../../dist/cli.mjs`. To compare with the `baseline` target without the plugin, run `prepare --target baseline` without `--scenario` as a manual preview. Stop workers with `stop` when finished. Generated `vendor/*.tgz` files and `.dsh-playground/` are listed in this directory's `.gitignore`.
+Run from this directory after the shared build in the [overview](../README.md).
 
-## Install a plugin from the running page
+1. Pack the plugin. `profile.packages` needs the tarball on disk first:
 
-The worker image includes `pnpm` and `git`, and the container's `$DSH_HOME`, home directory and `/dsh/tmp` are writable mounts, so installing a local tarball in the Web plugin manager page on a running worker needs no restart:
+   ```sh
+   node scripts/pack-plugin.mjs
+   ```
 
-1. Start the `baseline` target without `--scenario` and get its URL and `dshHome` host path from the CLI output.
-2. Copy the packed plugin `.tgz` from `vendor/` into that host `dshHome` directory. Inside the container it appears under `$DSH_HOME`.
-3. Open the plugin manager page at the worker URL, choose to install from a local package, and enter the tarball's path under `$DSH_HOME` in the container.
-4. Uninstall it again on the same page to compare before and after.
+   Done when the script prints `pack-plugin: wrote .../vendor/dsh-playground-hello-0.1.0.tgz` and exits 0.
 
-You can also mount `vendor/` read-only into a fresh top-level directory with `mounts` and install from that mount path instead. Avoid putting packages in the container's `/tmp`, which is an in-memory filesystem and does not survive container restarts. Note that rebuilding a worker with `--reset` recreates its `dshHome` from scratch, so any package you copied manually into the old directory must be copied again into the new one.
+2. Start the scenario:
+
+   ```sh
+   node ../../dist/cli.mjs prepare --target withPlugin --scenario plugin-installed
+   ```
+
+   Done when `prepare` prints `worker <key>: <url>` and exits 0.
+
+3. Drive and verify the scenario with the [verification skill](../../skills/dsh-web-profile-playground/SKILL.md).
+   Done when every `rubric` item has a verdict and an evidence pointer.
+
+4. Stop the worker:
+
+   ```sh
+   node ../../dist/cli.mjs stop --target withPlugin --scenario plugin-installed
+   ```
+
+   Done when `stop` exits 0 and prints `stopped <key>`.
+
+To preview the same config without the plugin, start `baseline` without `--scenario` with `node ../../dist/cli.mjs prepare --target baseline` and stop it with `node ../../dist/cli.mjs stop --target baseline`.
+
+Generated `vendor/*.tgz` files and `.dsh-playground/` are listed in this directory's `.gitignore`.
+
+## Install a plugin from a running page
+
+The worker image includes `pnpm` and `git`, and the container mounts `$DSH_HOME`, the OS home directory and `/dsh/tmp` read-write, so installing a local tarball in the Web plugin manager needs no container restart.
+
+1. Start the `baseline` target without `--scenario` and read the worker URL and `dshHome` host path from the `prepare` output.
+   Done when the output includes the `worker <key>: <url>` line and the `dshHome <path>` line.
+2. Copy the packed tarball from `vendor/` into that host `dshHome` directory. Inside the container it appears under `$DSH_HOME`.
+   Done when the tarball exists in `dshHome`.
+3. Open the plugin manager page at the worker URL, choose to install from a local package, and enter the tarball path under `$DSH_HOME`.
+   Done when the plugin manager lists `dsh-playground-hello` as installed and enabled.
+4. Uninstall the plugin on the same page to compare before and after.
+   Done when the plugin manager no longer lists it.
+
+You can also mount `vendor/` read-only at a new top-level `/dsh` directory with `mounts` and install from the mount path. Keep packages under `$DSH_HOME` or a mount: `/tmp` is a 512 MB tmpfs that container restarts wipe. `--reset` recreates `dshHome` from scratch, so copy a hand-placed tarball again after a reset.

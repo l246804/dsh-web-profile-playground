@@ -2,58 +2,97 @@
 
 <p>English · <a href="./README.zh.md">中文</a></p>
 
-This example uses only the playground's general seed fields to turn an ordinary `web` profile into a team workbench: a custom tool plugin, a custom agent preset, a read-only team skill mount and profile files. It also includes a plugin-owned summary script.
+A custom `web` profile built from the playground's general seed fields, with a plugin-owned summary script.
 
-Shared prerequisites, CLI entry points and the workflow for running scenarios and collecting evidence are in the [Examples overview](../README.md) and the [verification skill](../../skills/dsh-web-profile-playground/SKILL.md). This README covers only what is specific to this example.
+Shared prerequisites and CLI entry points are in the [Examples overview](../README.md). Run scenarios with the [verification skill](../../skills/dsh-web-profile-playground/SKILL.md), or run `node ../../dist/cli.mjs skill` to print its path.
 
-## Files
+## What it shows
 
-- `playground.config.ts`: assembles the config with `defineConfig` and switches network mode when `PLAYGROUND_NETWORK_MODE=host`.
-- `targets.ts`: two targets, `baseline` (default preset with model and permission patch) and `teamReviewer` (full team customization).
-- `patches.ts`: `unattendedApproval`, `teamReviewerPresetRow` and the assembled profile patch list.
-- `model-config.ts`: the model route `modelPatch`, the API key mapping `envForModel` and `.env` loading.
-- `plugin/`: the `team-review-toolkit` plugin. It registers the custom tool `review_checklist` with `ctx.tools.register(...)` and reads the team name from `config.teamName` in its own `cordis.patch.yml` row.
-- `team-skills/review-policy/SKILL.md`: the team review policy skill.
-- `scripts/pack-toolkit.mjs`: packs `plugin/` into `vendor/`. The expected tarball filename in the script, the version in `plugin/package.json` and the `packages` path in `targets.ts` are all tied to the same filename; update all three when bumping the plugin version.
+The `teamReviewer` target adds the `team-review-toolkit` plugin with the `review_checklist` tool, defines the `team-reviewer` agent preset, mounts the `review-policy` skill read-only and makes `team-reviewer` the default preset. The `baseline` target keeps the stock preset with only the model and permission rows, so the `stock-preset` scenario can compare the two.
+
+## Files and configuration
+
+- `playground.config.ts`: `defineConfig` entry using `PLAYGROUND_CONTAINER_COMMAND` and `PLAYGROUND_NETWORK_MODE` (`host` switches to host networking), with the `./scenarios/*.ts` glob.
+- `targets.ts`: `baseline` (model and permission patch only) and `teamReviewer` (full team customization).
+- `patches.ts`: `unattendedApproval`, `teamReviewerPresetRow`, `baselineProfilePatch` and `teamReviewerProfilePatch`.
+- `model-config.ts`: `modelPatch` (default route `deepseek-official` / `deepseek-flash` with `reasoningEffort: "low"`), `envForModel` and `.env` loading.
+- `plugin/`: the `team-review-toolkit` plugin. It registers the `review_checklist` tool with `ctx.tools.register(...)` and reads `config.teamName` from its `cordis.patch.yml` row (`"Core Platform"`).
+- `team-skills/review-policy/SKILL.md`: the `review-policy` team skill with `P0`, `P1` and `P2` severity labels.
+- `scripts/pack-toolkit.mjs`: packs `plugin/` into `vendor/` with `pnpm pack` or `PLAYGROUND_PACK_COMMAND`. The script's expected tarball filename, the version in `plugin/package.json` and the `packages` path in `targets.ts` all name the same file `vendor/team-review-toolkit-1.0.0.tgz`; bump the version in all three places together.
+- `scripts/summarize.mjs`: the example-owned report script described below.
+- `scenarios/custom-reviewer-preset.ts`: id `custom-reviewer-preset`; seeds `src/sample-service.ts` from `fixtures/sample-service.ts`, then asks the agent to review it under the team policy and checklist; targets `teamReviewer`.
+- `scenarios/stock-preset.ts`: id `stock-preset`; checks the stock standard preset is the default; targets `baseline`.
+- `fixtures/sample-service.ts`: the sample file seeded into the workspace; its `process.env.TOKEN` logging is what the review should flag.
 
 ## What the `teamReviewer` target seeds
 
-1. **`profile.packages`**: preinstalls the `team-review-toolkit` tarball built by `pack-toolkit.mjs`.
-2. **`mounts`**: mounts `./team-skills` read-only at `/dsh/team-skills` in the container.
-3. **`profile.patch`**:
-   - Uses `{ insert: [...] }` to declare `@deepseek-ai/dsh-agent-preset` and define the `team-reviewer` preset: persona prompt, file read tools, a skill directory pointing at `/dsh/team-skills`, and the `skill` tool.
-   - Sets the `agent-preset-registry` `default` to `team-reviewer`.
-   - Sets the default model (`agent-default-model`) and unattended permissions (`approval`, `permission`).
-4. **`dshHome.files` and `profileHome.files`**: write team rules to `$DSH_HOME/AGENTS.md` and notes to `$DSH_HOME/profiles/web/team-profile-notes.md`.
+1. `profile.packages`: preinstalls `team-review-toolkit-1.0.0.tgz` built by `pack-toolkit.mjs`.
+2. `mounts`: mounts `./team-skills` read-only at `/dsh/team-skills`.
+3. `profile.patch`: `teamReviewerProfilePatch` writes:
+   - an `insert` row declaring `@deepseek-ai/dsh-agent-preset` to define the `team-reviewer` preset: persona prompt, `agent-instructions`, `tool-fs`, a `skill-filesystem` provider with `customSkillDirs: ["/dsh/team-skills"]` and `includeDefaultRoots: false`, and the `skill` tool;
+   - the `agent-preset-registry` `default` set to `team-reviewer`;
+   - the default model (`agent-default-model`) and unattended permissions (`approval`, `permission`).
+4. `dshHome.files` and `profileHome.files`: write team rules to `$DSH_HOME/AGENTS.md` and notes to `$DSH_HOME/profiles/web/team-profile-notes.md`.
 
-## Pack the plugin tarball
+## Run and verify
 
-Pack the plugin in this directory first with `node scripts/pack-toolkit.mjs`. By default it runs `pnpm pack`; set `PLAYGROUND_PACK_COMMAND=npm` to use `npm` instead.
+Run from this directory after the shared build in the [overview](../README.md).
 
-## Run the example
+1. Set model credentials. Copy `.env.example` to `.env` and fill `DEEPSEEK_API_KEY`, or export `DEEPSEEK_API_KEY` in the shell. `envForModel` passes the key into a worker only when the host has it, and the `custom-reviewer-preset` workflow needs model turns.
 
-Follow the [verification skill](../../skills/dsh-web-profile-playground/SKILL.md) to prepare a worker for the `custom-reviewer-preset` scenario on `teamReviewer` and drive it in a browser. Run the verifying agent only after preparing model credentials by copying `.env.example` to `.env` and setting `DEEPSEEK_API_KEY`, or exporting it in your shell. To compare against the default preset without the plugin, run the `stock-preset` scenario on `baseline` instead.
+2. Pack the plugin:
 
-Once the scenario has opened a session and completed at least one conversation turn, and before you stop the worker, run this example's plugin-side summary script against the running worker:
+   ```sh
+   node scripts/pack-toolkit.mjs
+   ```
 
-```sh
-node scripts/summarize.mjs <prepare-json-file>
-cat report.json
-```
+   Done when the script prints `pack-toolkit: wrote .../vendor/team-review-toolkit-1.0.0.tgz` and exits 0.
 
-Pass `prepare --json` output saved to a file as `<prepare-json-file>`. The script uses the worker URL in it to query session records and writes `report.json` in this directory. Running it before any session exists in the worker fails because `session/list` returns an empty list. Sessions that exist but have no turns yet still produce a report with `blankFallback: true`.
+3. Start the scenario and save the `prepare --json` envelope for the summary script:
 
-### `summarize.mjs` report fields
+   ```sh
+   node ../../dist/cli.mjs prepare --target teamReviewer --scenario custom-reviewer-preset --json > prepare.json
+   ```
 
-This script is owned by the example, not the playground core; core never runs or formats `report.json`. It extracts the model's final text only from `assistant/message` events (`replyPreview` is the first 500 characters), and checks tool names and tool results from `tool/call` and `tool/result` events so source code read during the run is not mistaken for the model's answer:
+   Done when `prepare.json` holds a JSON line with `"ok": true` and `data.url`.
 
-- `turnCompleted` / `turnFailed` / `failureCode` / `failureMessage`: derived from `turn/end` events (`reason.kind` and structured error details).
-- `calledReviewChecklist`: the session called `review_checklist` and received a tool result containing `Core Platform checklist`.
-- `mentionsTokenLeak` / `mentionsP0`: the assistant reply mentions a `process.env.TOKEN` leak and the `P0` severity. This is a plugin-side hint; final scenario judgments still follow the verification skill and screenshots.
+4. Drive the scenario with the [verification skill](../../skills/dsh-web-profile-playground/SKILL.md) and judge its `rubric`. Keep the worker running for the summary step.
+   Done when the scenario session has at least one conversation turn and every `rubric` item has a verdict with an evidence pointer.
+
+5. Run the summary script against the running worker:
+
+   ```sh
+   node scripts/summarize.mjs prepare.json
+   cat report.json
+   ```
+
+   Done when the script exits 0, prints `summarize: wrote .../report.json`, and `report.json` contains a `sessions` entry with `turnCompleted`, `calledReviewChecklist` and `replyPreview`.
+
+6. Stop the worker:
+
+   ```sh
+   node ../../dist/cli.mjs stop --target teamReviewer --scenario custom-reviewer-preset
+   ```
+
+   Done when `stop` exits 0 and prints `stopped <key>`.
+
+To compare the stock preset, run `node ../../dist/cli.mjs prepare --target baseline --scenario stock-preset`, verify it with the verification skill, then stop it with `node ../../dist/cli.mjs stop --target baseline --scenario stock-preset`.
+
+## summarize.mjs report fields
+
+This script belongs to the example; the playground core never runs or reads `report.json`. It reads the worker URL in the prepare JSON to query session records and writes `report.json` in this example directory. Without an argument it reads `prepare.json`. When the worker has no sessions, `session/list` returns an empty list and the script exits non-zero. When sessions exist but all are blank, the script still writes a report with `blankFallback: true`.
+
+The script extracts the model's final text only from `assistant/message` events (`replyPreview` holds the first 500 characters), and checks tool names and outputs from `tool/call` and `tool/result` events so source code read during the run is not mistaken for the model's answer:
+
+- `turnCompleted`, `turnFailed`, `failureCode`, `failureMessage`: from `turn/end` events, using `reason.kind` and structured error details.
+- `calledReviewChecklist`: the session called `review_checklist` and a tool result contains `Core Platform checklist`.
+- `mentionsTokenLeak`, `mentionsP0`: the reply mentions a `process.env.TOKEN` leak and the `P0` severity. These are plugin-side hints; final scenario judgments still follow the verification skill and screenshots.
 
 ## Model API key and custom gateway
 
-`model-config.ts` defaults to `deepseek-official` / `deepseek-flash`. To use a local OpenAI-compatible gateway, add an `llm-pi-ai` provider entry to the patch list in `patches.ts` (use `http://host.docker.internal:<port>/v1` as `baseURL` when `networkMode` is `"bridge"`) and select the route with `PLAYGROUND_MODEL_PROVIDER` and `PLAYGROUND_MODEL_ID`. Set `PLAYGROUND_MODEL_EFFORT` for reasoning effort when the model supports it. If the model does not support `reasoningEffort`, leave `PLAYGROUND_MODEL_EFFORT` unset and declare `reasoning: true` in its model entry:
+`model-config.ts` defaults to `deepseek-official` / `deepseek-flash` with `reasoningEffort: "low"`. Setting `PLAYGROUND_MODEL_PROVIDER` turns on the custom row, which uses `PLAYGROUND_MODEL_ID` (default `deepseek-flash`) and optional `PLAYGROUND_MODEL_EFFORT`.
+
+To use a local OpenAI-compatible gateway, add an `llm-pi-ai` provider row to the patch list in `patches.ts` and select the route with `PLAYGROUND_MODEL_PROVIDER` and `PLAYGROUND_MODEL_ID`. Use `http://host.docker.internal:<port>/v1` as `baseURL` in `bridge` network mode. Set `PLAYGROUND_MODEL_EFFORT` for reasoning effort when the model supports it. For a model without `reasoningEffort`, leave `PLAYGROUND_MODEL_EFFORT` unset and declare `reasoning: true` in its model entry:
 
 ```ts
 {

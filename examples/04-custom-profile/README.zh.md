@@ -2,58 +2,97 @@
 
 <p><a href="./README.md">English</a> · 中文</p>
 
-演示只用演练场的通用种子配置机制，把一个普通的 `web` profile 定制成团队自己的工作台：自研工具插件、自定义智能体预设、团队技能只读挂载、`dshHome` 与 `profileHome` 文件。另附带一个插件侧自己的汇总脚本。
+只用演练场的通用种子配置字段定制的 `web` profile，另带一个归插件侧维护的汇总脚本。
 
-共用前提、命令入口以及跑场景与取证的流程见[示例总览](../README.zh.md)和随包[验证技能](../../skills/dsh-web-profile-playground/SKILL.zh.md)。本文件只说明这个示例特有的内容。
+共用前提和命令入口见[示例总览](../README.zh.md)。运行场景使用[验证技能](../../skills/dsh-web-profile-playground/SKILL.zh.md)，或执行 `node ../../dist/cli.mjs skill` 获取技能文件路径。
 
-## 文件
+## 演示内容
 
-- `playground.config.ts`：用 `defineConfig` 组装配置，`PLAYGROUND_NETWORK_MODE=host` 时切换为宿主机网络模式。
-- `targets.ts`：`baseline` 与 `teamReviewer` 两个目标，前者用默认预设加模型与权限 `patch`，后者做完整团队定制。
-- `patches.ts`：`unattendedApproval`、`teamReviewerPresetRow` 和组装好的 `profile` patch 列表。
-- `model-config.ts`：模型路由 `modelPatch`、API 密钥映射 `envForModel` 和 `.env` 加载逻辑。
-- `plugin/`：`team-review-toolkit` 插件，用 `ctx.tools.register(...)` 注册自定义工具 `review_checklist`，团队名从自己那条 `cordis.patch.yml` 行的 `config.teamName` 读取。
-- `team-skills/review-policy/SKILL.md`：团队评审规范技能。
-- `scripts/pack-toolkit.mjs`：把 `plugin/` 打包到 `vendor/`。脚本期望的安装包文件名、`plugin/package.json` 里的版本号和 `targets.ts` 里的 `packages` 路径都绑定在同一个文件名上，升级插件版本时这三处要一起改。
+`teamReviewer` 目标加入带 `review_checklist` 工具的 `team-review-toolkit` 插件，定义 `team-reviewer` 智能体预设，只读挂载 `review-policy` 技能，并把 `team-reviewer` 设为默认预设。`baseline` 目标保留出厂预设，只加模型与权限行，因此 `stock-preset` 场景可以对比两者。
+
+## 文件与配置
+
+- `playground.config.ts`：`defineConfig` 入口，读取 `PLAYGROUND_CONTAINER_COMMAND` 和 `PLAYGROUND_NETWORK_MODE`（设为 `host` 时切换为宿主机网络模式），并匹配 `./scenarios/*.ts`。
+- `targets.ts`：`baseline`（只有模型与权限 patch）和 `teamReviewer`（完整团队定制）。
+- `patches.ts`：`unattendedApproval`、`teamReviewerPresetRow`、`baselineProfilePatch` 和 `teamReviewerProfilePatch`。
+- `model-config.ts`：`modelPatch`（默认路由 `deepseek-official` / `deepseek-flash`，`reasoningEffort: "low"`）、`envForModel` 和 `.env` 加载逻辑。
+- `plugin/`：`team-review-toolkit` 插件，用 `ctx.tools.register(...)` 注册 `review_checklist` 工具，并从自己那条 `cordis.patch.yml` 行读取 `config.teamName`（`"Core Platform"`）。
+- `team-skills/review-policy/SKILL.md`：`review-policy` 团队技能，定义 `P0`、`P1`、`P2` 严重级别。
+- `scripts/pack-toolkit.mjs`：用 `pnpm pack` 或 `PLAYGROUND_PACK_COMMAND` 把 `plugin/` 打进 `vendor/`。脚本期望的安装包文件名、`plugin/package.json` 里的版本号和 `targets.ts` 里的 `packages` 路径都指向同一个文件 `vendor/team-review-toolkit-1.0.0.tgz`；升级版本时这三处要一起改。
+- `scripts/summarize.mjs`：归本示例维护的报告脚本，见下文。
+- `scenarios/custom-reviewer-preset.ts`：id 为 `custom-reviewer-preset`；从 `fixtures/sample-service.ts` 预置 `src/sample-service.ts`，再让智能体按团队规范和检查清单评审该文件；目标为 `teamReviewer`。
+- `scenarios/stock-preset.ts`：id 为 `stock-preset`；检查出厂标准预设是否为默认；目标为 `baseline`。
+- `fixtures/sample-service.ts`：预置进工作区的示例文件，其中记录 `process.env.TOKEN` 的日志正是评审要发现的问题。
 
 ## `teamReviewer` 目标的种子配置
 
-1. **`profile.packages`**：预装 `pack-toolkit.mjs` 打包出的 `team-review-toolkit` 安装包。
-2. **`mounts`**：把 `./team-skills` 只读挂载到容器内 `/dsh/team-skills`。
-3. **`profile.patch`**：
-   - 用 `{ insert: [...] }` 声明 `@deepseek-ai/dsh-agent-preset`，定义 `team-reviewer` 预设，包含人设提示词、文件读取工具、指向 `/dsh/team-skills` 的技能目录和 `skill` 工具。
-   - 把 `agent-preset-registry` 的 `default` 设为 `team-reviewer`。
+1. `profile.packages`：预装 `pack-toolkit.mjs` 打包出的 `team-review-toolkit-1.0.0.tgz`。
+2. `mounts`：把 `./team-skills` 只读挂载到 `/dsh/team-skills`。
+3. `profile.patch`：`teamReviewerProfilePatch` 写入以下配置：
+   - 一条 `insert` 行声明 `@deepseek-ai/dsh-agent-preset`，定义 `team-reviewer` 预设，包含人设提示词、`agent-instructions`、`tool-fs`、`customSkillDirs` 为 `["/dsh/team-skills"]` 且 `includeDefaultRoots: false` 的 `skill-filesystem` 提供者，以及 `skill` 工具；
+   - 把 `agent-preset-registry` 的 `default` 设为 `team-reviewer`；
    - 设置默认模型 `agent-default-model` 与无人值守权限 `approval`、`permission`。
-4. **`dshHome.files` 和 `profileHome.files`**：分别往 `$DSH_HOME/AGENTS.md` 写团队规则，往 `$DSH_HOME/profiles/web/team-profile-notes.md` 写说明文件。
+4. `dshHome.files` 和 `profileHome.files`：分别往 `$DSH_HOME/AGENTS.md` 写团队规则，往 `$DSH_HOME/profiles/web/team-profile-notes.md` 写说明文件。
 
-## 准备插件安装包
+## 运行与验证
 
-先在本目录执行 `node scripts/pack-toolkit.mjs` 打包插件。默认运行 `pnpm pack`，设置 `PLAYGROUND_PACK_COMMAND=npm` 可改用 `npm`。
+按[示例总览](../README.zh.md)完成共用构建后，在本目录执行。
 
-## 运行示例
+1. 准备模型凭据：把 `.env.example` 复制为 `.env` 并填入 `DEEPSEEK_API_KEY`，或在终端导出 `DEEPSEEK_API_KEY`。`envForModel` 只在宿主机存在密钥时把它传进工作实例，而 `custom-reviewer-preset` 流程需要模型对话。
 
-先准备好模型密钥，例如把 `.env.example` 复制成 `.env` 填入 `DEEPSEEK_API_KEY`，或直接在终端导出环境变量，再按[验证技能](../../skills/dsh-web-profile-playground/SKILL.zh.md)在 `teamReviewer` 目标上准备 `custom-reviewer-preset` 场景并用浏览器驱动执行。要对比没有插件和自定义预设的默认表现，改跑 `baseline` 目标上的 `stock-preset` 场景。
+2. 打包插件：
 
-在场景已经打开会话、至少跑完一轮对话之后，并在停止工作实例之前，于实例运行期间执行本示例自带的汇总脚本：
+   ```sh
+   node scripts/pack-toolkit.mjs
+   ```
 
-```sh
-node scripts/summarize.mjs <prepare-json-file>
-cat report.json
-```
+   完成标志：脚本退出码为 0，并打印 `pack-toolkit: wrote .../vendor/team-review-toolkit-1.0.0.tgz`。
 
-把 `prepare --json` 的输出保存到文件后作为 `<prepare-json-file>` 传入。脚本会从其中的实例网址查询会话记录，并在本示例目录写出 `report.json`。工作实例里还没有任何会话时，`session/list` 返回空列表，脚本会直接报错退出；已经创建但还没跑对话轮次的会话仍会生成报告，报告里 `blankFallback` 为 `true`。
+3. 启动场景，并保存 `prepare --json` 的输出供汇总脚本使用：
 
-### `summarize.mjs` 报告字段
+   ```sh
+   node ../../dist/cli.mjs prepare --target teamReviewer --scenario custom-reviewer-preset --json > prepare.json
+   ```
 
-这个脚本归本示例自己维护，演练场核心不运行也不格式化 `report.json`。脚本只从 `assistant/message` 事件里提取模型的最终文本（`replyPreview` 为前 500 个字符），并从 `tool/call` 与 `tool/result` 事件里核对工具名与返回内容，避免把读到的源码或工具输出误当成模型的回答：
+   完成标志：`prepare.json` 里有一行包含 `"ok": true` 和 `data.url` 的 JSON。
 
-- `turnCompleted` / `turnFailed` / `failureCode` / `failureMessage`：根据 `turn/end` 事件中的 `reason.kind` 与结构化错误信息填写。
-- `calledReviewChecklist`：会话既调用了 `review_checklist` 工具，也收到了包含 `Core Platform checklist` 的工具结果。
-- `mentionsTokenLeak` / `mentionsP0`：助手的回复文本里提到了 `process.env.TOKEN` 泄漏和 `P0` 严重级别。该字段只是插件侧提示，场景最终判定仍以验证技能流程和截图为准。
+4. 按[验证技能](../../skills/dsh-web-profile-playground/SKILL.zh.md)驱动场景并判定 `rubric`，暂时不要停止工作实例，下一步还要读取它。
+   完成标志：场景会话至少跑完一轮对话，且每个 `rubric` 项都有结论和证据指针。
+
+5. 在工作实例仍运行时执行汇总脚本：
+
+   ```sh
+   node scripts/summarize.mjs prepare.json
+   cat report.json
+   ```
+
+   完成标志：脚本退出码为 0，打印 `summarize: wrote .../report.json`，且 `report.json` 的 `sessions` 条目里包含 `turnCompleted`、`calledReviewChecklist` 和 `replyPreview`。
+
+6. 停止工作实例：
+
+   ```sh
+   node ../../dist/cli.mjs stop --target teamReviewer --scenario custom-reviewer-preset
+   ```
+
+   完成标志：`stop` 退出码为 0，并打印 `stopped <key>`。
+
+要对比出厂预设，先执行 `node ../../dist/cli.mjs prepare --target baseline --scenario stock-preset`，按验证技能完成验证，再执行 `node ../../dist/cli.mjs stop --target baseline --scenario stock-preset` 停止。
+
+## `summarize.mjs` 报告字段
+
+这个脚本归本示例自己维护，演练场核心不运行也不读取 `report.json`。脚本从 prepare JSON 里的实例网址查询会话记录，并在本示例目录写出 `report.json`。不传参数时默认读取 `prepare.json`。工作实例里没有任何会话时，`session/list` 返回空列表，脚本以非零状态退出；已有会话但都是空会话时，脚本仍会写出报告，其中 `blankFallback` 为 `true`。
+
+脚本只从 `assistant/message` 事件里提取模型的最终文本（`replyPreview` 为前 500 个字符），并从 `tool/call` 与 `tool/result` 事件里核对工具名和输出，避免把读到的源码误当成模型的回答：
+
+- `turnCompleted`、`turnFailed`、`failureCode`、`failureMessage`：来自 `turn/end` 事件中的 `reason.kind` 与结构化错误信息。
+- `calledReviewChecklist`：会话既调用了 `review_checklist`，也收到了包含 `Core Platform checklist` 的工具结果。
+- `mentionsTokenLeak`、`mentionsP0`：回复文本提到 `process.env.TOKEN` 泄漏和 `P0` 严重级别。这些字段只是插件侧提示，场景最终判定仍按验证技能流程和截图执行。
 
 ## 模型 API 密钥与自定义网关
 
-`model-config.ts` 默认走 `deepseek-official` / `deepseek-flash`。如果要用本机 OpenAI 兼容网关，在 `patches.ts` 的 patch 列表里加一项 `llm-pi-ai` 提供商配置，并在 `networkMode` 为 `"bridge"` 时把 `baseURL` 写成 `http://host.docker.internal:<port>/v1`。然后用 `PLAYGROUND_MODEL_PROVIDER` 和 `PLAYGROUND_MODEL_ID` 环境变量指定模型路由。模型支持推理强度时可用 `PLAYGROUND_MODEL_EFFORT` 指定；不支持 `reasoningEffort` 的模型则不要设置 `PLAYGROUND_MODEL_EFFORT`，并在模型条目里声明 `reasoning: true`：
+`model-config.ts` 默认走 `deepseek-official` / `deepseek-flash`，`reasoningEffort` 为 `"low"`。设置 `PLAYGROUND_MODEL_PROVIDER` 会启用自定义路由行，其中模型取 `PLAYGROUND_MODEL_ID`（默认 `deepseek-flash`），并可设置 `PLAYGROUND_MODEL_EFFORT`。
+
+如果要用本机 OpenAI 兼容网关，在 `patches.ts` 的 patch 列表里加一项 `llm-pi-ai` 提供商配置，并用 `PLAYGROUND_MODEL_PROVIDER` 和 `PLAYGROUND_MODEL_ID` 指定模型路由。`bridge` 网络模式下 `baseURL` 写成 `http://host.docker.internal:<port>/v1`。模型支持推理强度时用 `PLAYGROUND_MODEL_EFFORT` 指定；不支持 `reasoningEffort` 的模型则不设置 `PLAYGROUND_MODEL_EFFORT`，并在模型条目里声明 `reasoning: true`：
 
 ```ts
 {

@@ -336,7 +336,7 @@ npx skills add l246804/dsh-web-profile-playground --skill dsh-web-profile-playgr
 
 | 示例 | 演示内容 | 需要模型密钥 | 需要先打包插件 |
 | --- | --- | --- | --- |
-| [示例 01：手动预览](./examples/01-manual-preview/README.zh.md) | 用 `clean` 和 `seeded` 目标做手动预览（中文界面、权限预设、预置文件）。 | 否 | 否 |
+| [示例 01：手动预览](./examples/01-manual-preview/README.zh.md) | 用 `clean` 和 `seeded` 目标做手动预览（中文界面、权限预设、预置文件）。 | 对话时需要 | 否 |
 | [示例 02：场景基础](./examples/02-scenario-basics/README.zh.md) | 基础场景写法：步骤、rubric、工作区种子配置、截图标记与设置页检查。 | 是 | 否 |
 | [示例 03：插件沙箱](./examples/03-plugin-sandbox/README.zh.md) | 通过 `profile.packages` 预装插件 `.tgz`，或在运行中的页面里安装插件。 | 视步骤而定 | 预装时需要 |
 | [示例 04：自定义 profile](./examples/04-custom-profile/README.zh.md) | 自定义智能体预设、自研工具插件、团队技能只读挂载与插件侧报告脚本。 | 是 | 是 |

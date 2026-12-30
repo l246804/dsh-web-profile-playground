@@ -2,57 +2,53 @@
 
 <p>English · <a href="./AGENTS.zh.md">中文</a></p>
 
-## Commands
-
-This repository uses Vite+ (`vp`). Run `vp install` after pulling, and run `pnpm run ci` (build, lint/format checks, typecheck and tests) before committing code changes. `bumpp` also runs this check chain automatically via `preversion` before a release.
-
 ## Terms, decisions and module boundaries
 
-- Follow the [glossary](GLOSSARY.md) for canonical terms. Follow the [domain guide](docs/agents/domain.md) for recorded decisions, and add an ADR in the [ADRs directory](docs/adr/) when a new trade-off warrants a record.
-- Module boundaries and dependencies are maintained in [architecture](docs/architecture.md). Before changing a module boundary, read it and update the module tables in both its English and Chinese versions.
+- The [glossary](GLOSSARY.md) holds the canonical English terms and Chinese translations. Read the domain guide's [glossary rules](docs/agents/domain.md#glossary) before naming or renaming a concept or writing user-facing prose or tests.
+- The domain guide's [decision records](docs/agents/domain.md#adrs) cover recorded decisions and the ADR process. Read them before changing a recorded trade-off, and write new ADRs in the [ADRs directory](docs/adr/).
+- The architecture guide's [module map](docs/architecture.md#module-map) lists module boundaries and internal dependencies. Update the module table in both language versions when a boundary changes.
 
 <a id="sync-docs-with-code"></a>
-## Sync docs when `src/` changes
+## Sync docs with code changes
 
-When you change behavior, flags, JSON output or validation rules in `src/`, update every affected doc and bundled skill in the same change. Trace callers in the code to find the impact instead of editing only the first place you notice.
+Include doc and skill updates in the same change as the code they describe. Trace callers in the code to find the full impact before editing. The table maps each kind of change to the docs, skills and tests to review.
 
-Check by the responsibility that changed:
+Docs and skills named in the table come in English and Chinese pairs. Update both files of a pair together.
 
-| What changed | Documents and skills to review and sync |
+| What changed | Docs, skills and tests to review |
 | --- | --- |
-| CLI commands, flags, `--json` output shape, `error.code` values or exit codes | Both root READMEs (CLI contract and quick-start commands); both bundled skills (workflow steps and CLI reference); command examples in the examples READMEs; the CLI row in `docs/architecture.md` and `.zh.md` |
-| Config, scenario or seed fields, defaults, validation or merge rules | Both root READMEs (Configuration chapter); both bundled skills (mode selection, target/scenario preconditions and config error notes); config and scenario files under `examples/` plus any affected example READMEs |
-| Worker lifecycle, `state.json` fields, `prepare` return fields, `stop` scope, archives, mounts or network behavior | Both root READMEs (Overview, Quick start, `prepare` fields and `list`/`stop` notes); both bundled skills (workflow steps, `prepare` field table and session evidence scope); runtime and layout sections in `docs/architecture.md` and `.zh.md` |
-| Worker image, version pinning, `doctor` checks or `Dockerfile` | Both root READMEs (Requirements, Containers and network, and the related command rows); both bundled skills (environment check step); both `CONTRIBUTING` files if local development image setup changes |
-| Skill instructions, workflow rules, or skill path lookup logic | Both `SKILL.md` and `SKILL.zh.md` together; the Verification skill chapter in both root READMEs; the skill row in `docs/architecture.md` and `.zh.md`; related tests if skill filenames or language options change |
-| Version requirements (Node, DSH, pnpm), package name, binary name or published `files` | Badges and Requirements in both root READMEs; Setup in both `CONTRIBUTING` files; `Dockerfile` if the base-image pnpm version changes |
+| CLI commands, flags, `--json` output shape, `error.code` values or exit codes | Root README [CLI contract](README.md#cli-contract) and [quick start](README.md#quick-start); bundled skill workflow steps and CLI reference; command examples in example READMEs; the CLI row in the architecture guide |
+| Configuration, scenario or seed fields, defaults, validation or merge rules | Root README [configuration](README.md#configuration) and [merge rules](README.md#merge-rules); bundled skill mode selection, target and scenario preconditions and config error notes; config and scenario files under `examples/` and any affected example READMEs |
+| Worker lifecycle, `state.json` fields, `prepare` return fields, `stop` scope, archives, mounts or network behavior | Root README [overview](README.md#overview), [quick start](README.md#quick-start), `prepare` fields and `list`/`stop` notes; bundled skill workflow steps, `prepare` field table and session evidence scope; worker layout and runtime sections of the architecture guide |
+| Worker image, version pinning, `doctor` checks or `Dockerfile` | Root README [quick start](README.md#quick-start) requirements, [containers and network](README.md#containers-and-runtimes) and related command rows; bundled skill environment check step; the contributor guide when development image setup changes |
+| Skill instructions, workflow rules or skill path lookup logic | The [bundled skill](skills/dsh-web-profile-playground/SKILL.md); the [verification skill](README.md#how-verification-works) chapter of the root README; the skill row in the architecture guide; related tests when skill filenames or language options change |
+| Version requirements for Node, DSH and pnpm, package name, binary name or published `files` | Badges and requirements in the root README; setup in the contributor guide; `Dockerfile` when the base-image pnpm version changes |
 
-Two final checks for any such change:
+Two closing checks for every such change:
 
-1. If a flag, field, error code or path was renamed or removed, grep the repository for the old name and clean up docs, skills, comments and tests.
-2. After editing command examples or scripts in READMEs or skills, run them to confirm they still work.
+1. When a flag, field, error code or path is renamed or removed, grep the repository for the old name. Clean up docs, skills, comments and tests that still mention it.
+2. Run every command example or script you edit in a README or skill and confirm it still works.
 
 <a id="doc-ownership-and-i18n"></a>
 ## Documentation ownership and localization
 
-Each fact has one canonical home; link to it instead of restating it:
+Each fact has one authoritative place; link to it and state the fact only there:
 
-- User-facing CLI contract and configuration reference: [English README](README.md), paired with `README.zh.md`.
-- Agent workflow for driving workers: [English bundled skill](skills/dsh-web-profile-playground/SKILL.md), paired with `SKILL.zh.md`. Skills must be self-contained: never send the agent to `README.md` or `GLOSSARY.md` for rules, and never mention other projects' commands or concepts.
-- Contributor workflow, checks and PR rules: [English CONTRIBUTING](CONTRIBUTING.md), paired with `CONTRIBUTING.zh.md`; both link here for sync, localization and commit rules rather than duplicating them.
-- Module boundaries and internal runtime mechanics: [English architecture guide](docs/architecture.md), paired with `docs/architecture.zh.md`.
-- This guide (`AGENTS.md` and `AGENTS.zh.md`) and the domain guide follow the same document pair rules.
-- Examples: the examples index covers shared prerequisites and CLI entry points; each example README covers only that example's own config, files, scripts and scenario steps. Example READMEs must not repeat CLI output schemas or error tables.
+- CLI contract and configuration reference: [root README](README.md). Read it before changing a command, flag, config field or error code.
+- Examples: the [examples index](examples/README.md) covers shared prerequisites and CLI entry points. Each example README covers only that example's config, files, scripts and scenario steps. Read the index before running an example. Example READMEs link to the root README for CLI output schemas and error tables.
+- Agent workflow for driving workers: the [bundled skill](skills/dsh-web-profile-playground/SKILL.md). Read it before starting a worker or running a scenario. The skill must be self-contained: write every rule it needs inline, keep pointers to `README.md` or `GLOSSARY.md` out of its rule instructions, and use only this project's commands and concepts.
+- Contributor workflow, setup, checks and pull requests: [contributor guide](CONTRIBUTING.md). Read it before setting up a checkout or opening a pull request. It links here for sync, localization and commit rules.
+- Module boundaries and internal runtime mechanics: [architecture guide](docs/architecture.md). Read it before changing a module boundary or internal runtime behavior.
 
 Localization and writing rules:
 
-- Translated prose docs live as pairs: English in `.md` and Chinese in `.zh.md` beside it, with an `English · 中文` switcher near the top. Term-mapping tables like `GLOSSARY.md` live in one file pairing English headwords with Chinese translations and Chinese definitions. Never mix Chinese prose into English docs or leave untranslated English prose in Chinese docs. Code identifiers, flags, paths and error codes stay in backticks.
-- Use plain positive rules rather than long lists of exceptions and parenthetical asides. Keep link text short and descriptive rather than raw paths. Links in `.zh.md` files point to the `.zh.md` counterpart whenever one exists, and to `.md` otherwise (except the language switcher line itself).
-- Keep paired files structurally aligned: matching headings and identical `<a id="...">` ids across the pair. `SKILL.md` and `SKILL.zh.md` must also have identical line counts, line-by-line alignment, inline backtick sequences and character-identical code blocks.
-- Prefer general behavior rules over volatile details like exhaustive error-code-to-flag lists or parser suffix lists. Point readers to `--help` and error messages for exact enumeration when it is not a stable contract, rather than singling out one command with "except" clauses.
+- Translated prose docs live as pairs: English in `.md` and Chinese in `.zh.md` beside it, with an `English · 中文` switcher near the top. Term-mapping tables such as `GLOSSARY.md` live in one file that pairs English headwords with Chinese translations and definitions. English docs carry English prose and Chinese docs carry Chinese prose; write code identifiers, flags, paths and error codes in backticks.
+- Write plain positive rules, and state exceptions only when a positive rule cannot cover the case. Link text is a short descriptive label; write a path in backticks when the path itself matters. Links in `.zh.md` files point to the `.zh.md` counterpart when one exists and to `.md` otherwise. The language switcher line is the one exception.
+- Keep paired files structurally aligned: matching headings and identical `<a id="...">` ids across the pair. `SKILL.md` and `SKILL.zh.md` also keep identical line counts, line-by-line alignment, inline backtick sequences in the same order and character-identical code blocks.
+- State general behavior rules. Point readers to `--help` and error messages for exact enumerations that are not a stable contract. Examples include the full error-code list and accepted file suffixes.
 - Keep historical decisions in ADRs faithful in both `.md` and `.zh.md` when updating them.
 
 <a id="commits"></a>
 ## Commits
 
-Use Conventional Commits: `type(scope): subject`. Release notes are generated by `changelogithub` from commit messages.
+Use Conventional Commits: `type(scope): subject`. `changelogithub` generates release notes from commit messages.

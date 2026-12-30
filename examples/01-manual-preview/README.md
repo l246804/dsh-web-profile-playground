@@ -2,41 +2,63 @@
 
 <p>English · <a href="./README.zh.md">中文</a></p>
 
-A manual preview with no scenario. It compares a bare baseline environment with a seeded environment.
+A manual preview example with `clean` and `seeded` targets.
 
-Shared prerequisites, how to invoke the CLI in this repository, and the verification workflow are covered in the [Examples overview](../README.md) and the [verification skill](../../skills/dsh-web-profile-playground/SKILL.md).
+Shared prerequisites and CLI entry points are in the [Examples overview](../README.md).
 
-## Files
+## What it shows
+
+Start either target without `--scenario`, open the returned page and explore it yourself. `clean` starts from the bare isolation baseline. `seeded` adds workspace files, DSH home files, a container OS home dotfile, a profile patch and credentials.
+
+## Files and configuration
 
 - `playground.config.ts`: `defineConfig` entry with `scenarios: []`.
-- `targets.ts`: the `clean` and `seeded` targets.
-- `env.ts`: loads this directory's `.env`, `apiKeyEnv` and `containerCommand` (reads `PLAYGROUND_CONTAINER_COMMAND`).
+- `targets.ts`: defines the `clean` and `seeded` targets.
+- `env.ts`: loads this directory's `.env`, and exports `apiKeyEnv` and `containerCommand` (reads `PLAYGROUND_CONTAINER_COMMAND`).
+- `fixtures/hello.txt`: the asset copied into the workspace by the `seeded` target.
 
-## The two targets
+### The two targets
 
 | Target | Contents |
 | --- | --- |
-| `clean` | Empty seed; only the core isolation baseline |
-| `seeded` | Seeded workspace text and asset files, `$DSH_HOME/AGENTS.md`, `.profile` in the container OS home, `profile.patch` and `env` |
+| `clean` | Empty seed (`{}`); only the core isolation baseline |
+| `seeded` | Workspace `README.md` and `notes/todo.md`, asset `fixtures/hello.txt`, `$DSH_HOME/AGENTS.md`, `~/.profile`, `profile.patch` and `env` |
 
-The `seeded` target's `profile.patch` does two things:
+The `seeded` target's `profile.patch` sets:
 
-- Sets `locale` to `{ preference: "zh" }` for a Chinese UI.
-- Sets the `permission` `defaultPreset` to `unattended` (`sandbox: "workspace-write"`, `approval: "never"`).
+- `locale` to `{ preference: "zh" }` for a Chinese UI.
+- The `permission` `defaultPreset` to `unattended` (`sandbox: "workspace-write"`, `approval: "never"`).
 
-To try another default model, uncomment the `agent-default-model` row as the comment in `targets.ts` shows.
+To try another default model, uncomment the `agent-default-model` row in `targets.ts` as its comment shows.
 
-## Run the example
+## Run and verify
 
-Start either target without `--scenario` from this directory using the built CLI in this repository:
+Run from this directory after the shared build in the [overview](../README.md).
 
-```sh
-node ../../dist/cli.mjs prepare --target clean
-node ../../dist/cli.mjs prepare --target seeded
-```
+1. Start the target without `--scenario`:
 
-In a separate project that has `dsh-web-profile-playground` installed as a dev dependency, use `pnpm exec dsh-wpp` instead of `node ../../dist/cli.mjs`. Open the worker URL in a browser and explore either page. Stop each worker afterwards with `node ../../dist/cli.mjs stop --target clean` in this repository, or `pnpm exec dsh-wpp stop --target clean` in a project that has the package installed. To rebuild a target cleanly while keeping previous files archived, pass `--reset` to `prepare` and follow the stop and reset rules in the [verification skill](../../skills/dsh-web-profile-playground/SKILL.md).
+   ```sh
+   node ../../dist/cli.mjs prepare --target clean
+   ```
 
-## Pass DEEPSEEK_API_KEY
+   Done when `prepare` prints `worker <key>: <url>` and exits 0.
 
-`seeded` passes `${DEEPSEEK_API_KEY}` into the container through `env` only when the host has `DEEPSEEK_API_KEY`, either as an environment variable or in `.env` after you copy `.env.example` to `.env` and fill it in. Without a key, `env` is an empty object. The page still opens, but a session has no model credentials. Do not put startup variables such as `DSH_HOME` in `.env`.
+2. Open the URL in a browser and operate the page yourself.
+   Done when the page loads and shows the workspace for the chosen target.
+
+3. Stop the worker when finished:
+
+   ```sh
+   node ../../dist/cli.mjs stop --target clean
+   ```
+
+   Done when `stop` exits 0 and prints `stopped <key>`.
+
+4. To rebuild a worker while keeping its old files, add `--reset` to `prepare`. The previous worker directory moves under `stateDir/archive/` first.
+   Done when `prepare` prints the new URL and, when an old worker existed, an `archived <path>` line.
+
+Run the same commands with `--target seeded` for the seeded environment.
+
+## Model credentials
+
+Copy `.env.example` to `.env` and fill `DEEPSEEK_API_KEY`, or export it in the shell as the [overview](../README.md) describes. `seeded` passes `${DEEPSEEK_API_KEY}` through `env` when the host has the key. Without it `env` is `{}`: the page still opens, and sessions have no model credentials.

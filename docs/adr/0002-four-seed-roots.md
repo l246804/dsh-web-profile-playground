@@ -8,35 +8,20 @@ Accepted, 2026-12-29.
 
 ## Context
 
-The container had `DSH_HOME=/dsh/home` and `HOME=/dsh/home` pointing at the same
-directory. As a result `home.files` mixed two different DSH concepts. `$DSH_HOME` is
-where DSH reads profiles, sessions, `cordis.patch.yml`, `.env` and global
-`$DSH_HOME/AGENTS.md`. OS `HOME` (`os.homedir()`, `~`) is where shell rc files and
-default `$DSH_AGENTS_HOME` (`~/.agents`) live. A web profile also has its own folder,
-`$DSH_HOME/profiles/web`, for profile-local files.
+In the container, `DSH_HOME=/dsh/home` and `HOME=/dsh/home` pointed at the same directory, so `home.files` mixed two different concepts. `$DSH_HOME` holds DSH data: profiles, sessions, `cordis.patch.yml`, `.env` and the global `$DSH_HOME/AGENTS.md`. OS `HOME` (`os.homedir()`, `~`) holds shell rc files and the default `$DSH_AGENTS_HOME` (`~/.agents`). A `web` profile also has its own directory, `$DSH_HOME/profiles/web`, for profile-local files.
 
-`home.assets` previously also had a `root` field that let one section write into two
-different roots, which duplicated the choice of destination and hid conflicts.
+`home.assets` also had a `root` field that let one section write into different roots, which duplicated destination selection and hid conflicts.
 
 ## Decision
 
-1. Separate `DSH_HOME` (`/dsh/dsh-home`) and OS `HOME` (`/dsh/home`) in the container.
-2. Offer four seed roots with the exact same `{ files, assets }` shape: `workspace`,
-   `dshHome`, `home` and `profileHome` (the last one lives inside `dshHome` and needs
-   no extra mount). `profileHome` files are written after profile setup so setup does
-   not wipe them.
-3. Remove `root` from `assets`: the enclosing root is the only place an asset lands.
-4. `cordis.patch.yml` (`dshHome` and `profileHome`) and `package.json` (`profileHome`)
-   cannot be seeded directly as files; they are owned by `profile.patch` and
-   `profile.packages`.
-5. Keep `PACKAGE_NAME`, `PACKAGE_VERSION` and `CLI` metadata in `src/package-meta.ts`
-   read from `package.json`.
+1. Separate `DSH_HOME` (`/dsh/dsh-home`) from OS `HOME` (`/dsh/home`) in the container.
+2. Offer four seed roots with the same `{ files, assets }` shape: `workspace`, `dshHome`, `home` and `profileHome` (the last lives inside `dshHome` and needs no extra mount). Write `profileHome` files after profile setup so setup does not wipe them.
+3. Remove `root` from `assets`. The enclosing root is the only place an asset lands.
+4. Reserve `cordis.patch.yml` in `dshHome` and `profileHome` for `profile.patch`, and `package.json` in `profileHome` for `profile.packages`, rejecting direct file seeds for those names.
+5. Keep `PACKAGE_NAME`, `PACKAGE_VERSION` and CLI metadata in `src/package-meta.ts` read from `package.json`.
 
 ## Consequences
 
-- Callers must know which root a file belongs to, but every root behaves identically
-  and cross-root file collisions are impossible by construction.
-- Scripts and agents reading DSH state on the host use `data.dshHome` (for sessions
-  and `.env`), not `data.home`.
-- Package name, version, binary name and minimum Node version no longer drift between
-  `package.json` and source constants.
+- Callers pick the root each file belongs to. Every root behaves identically, and cross-root file collisions are impossible by construction.
+- Scripts and agents reading this worker's DSH files on the host use `data.dshHome` rather than `data.home`, which is only the container OS home. Reading session records themselves goes through DSH interfaces of the running version rather than raw disk files.
+- Package name, version, binary name and minimum Node version come from one source in `package.json` and no longer drift between it and source constants.

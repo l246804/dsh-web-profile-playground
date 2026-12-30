@@ -4,51 +4,26 @@
 
 ## Status
 
-Accepted, 2026-12-29. Refined during implementation:
-- Seed root naming and the four roots (`workspace`, `dshHome`, `home`, `profileHome`) are finalized in ADR 0002.
-- Item 3 archive directory names include the process id (`<key>-<timestamp>-<pid>`), and `key` hashes an empty scenario id as the manual-preview marker (so a scenario named `preview` never collides with a manual preview).
+Accepted, 2026-12-29, with two implementation refinements recorded below (root names and archive naming finalized in ADR 0002 and `src/`).
 
 ## Context
 
-The generic core replaces the dsh-pstack playground's `variant`, environment matrix and
-special-purpose helpers (`writePstackSettings`, `writeRoleFile`, `mountNativeTree`,
-`writeHomePatch`). Without one data shape, everything a worker is seeded with needs a
-target copy and a scenario copy, and every new seed kind adds new merge code.
+The generic core replaced the dsh-pstack playground's `variant`, environment matrix and special-purpose helpers (`writePstackSettings`, `writeRoleFile`, `mountNativeTree`, `writeHomePatch`). Without one shared data shape, every kind of worker input needed a target field and a separate scenario field, and each new seed kind added its own merge code.
 
-Two details from DSH decide the rest. The settings page reads the profile layer
-(`$DSH_HOME/profiles/web/cordis.patch.yml`), not the home layer. A user who edits a
-model route expects the settings page and the session to agree. The isolation
-baseline (hmr off, client-hmr off, workspace-controller documentsDirectory) has to
-apply to every worker.
+Two DSH behaviors shaped the design. First, the Settings page reads the profile layer (`$DSH_HOME/profiles/web/cordis.patch.yml`) rather than the home layer, so a model route change must reach both Settings and the session. Second, the isolation baseline (disable `hmr` and `client-hmr`, set `workspace-controller.documentsDirectory`) has to apply to every worker.
 
-A `prepare --reset` used to delete the worker directory. That loses the session files
-and logs a verifying agent may be reading.
+Earlier `prepare --reset` runs deleted the worker directory, which destroyed session files and logs a verifying agent might still be reading.
 
 ## Decision
 
-1. `Target` and `Scenario` share one optional `Seed` shape: `profile`, `workspace`,
-   `home`, `env`, `mounts`. A target is a Seed. A scenario is `{ id, steps, rubric,
-   targets? }` plus the same fields. The target seed is applied first and the
-   scenario seed after. `packages` concatenate without duplicates. In `patch`, a
-   scenario row with the same `id` replaces the target row and id-less rows append.
-   A key declared by both sides for files, assets or env is an error.
-2. A user's `profile.patch` rows go to the profile layer
-   (`$DSH_HOME/profiles/web/cordis.patch.yml`), the layer the settings page reads.
-   The isolation baseline is a home-level layer (`$DSH_HOME/cordis.patch.yml`). A
-   user row with the same id wins and removes that row from the home baseline.
-3. `prepare --reset` stops the container and moves the old worker directory to
-   `<stateDir>/archive/<key>-<timestamp>/` before it rebuilds. `stop` keeps files
-   where they are. The CLI deletes no worker evidence.
+1. `Target` and `Scenario` share one optional `Seed` shape (later extended to the four roots in ADR 0002: `profile`, `workspace`, `dshHome`, `home`, `profileHome`, `env`, `mounts`). A target is a `Seed`. A scenario is `{ id, steps, rubric, targets? }` plus the same seed fields. The target seed applies first and the scenario seed merges on top. `packages` concatenate and deduplicate; in `patch`, a scenario row with a matching `id` replaces the target row in place and id-less rows append. Declaring the same `files`, `assets` or `env` key on both sides is an error.
+2. User `profile.patch` rows go to the profile layer (`$DSH_HOME/profiles/web/cordis.patch.yml`), which the Settings page reads. The isolation baseline goes to the home layer (`$DSH_HOME/cordis.patch.yml`). A user row with the same `id` wins and removes that baseline row from the home layer.
+3. `prepare --reset` stops the container and moves the old worker directory to `<stateDir>/archive/<key>-<timestamp>-<pid>/` before rebuilding. `<key>` hashes the config file path, target and scenario id, using an empty scenario id (`""`) for manual previews so a scenario named `preview` never collides with a manual preview on the same target. `stop` leaves files in place and the CLI never deletes worker evidence.
 
 ## Consequences
 
-- One schema, one validation path and one `mergeSeeds` cover every seed kind. A target
-  needs no special block for providers, role files or a native skill tree; those are
-  `profile.patch` rows, `home.files` and `mounts`.
-- New seed kinds are one field on the shared Seed shape, not a target-only feature.
-- A model route that a `profile.patch` row sets appears in both the settings page and
-  the session.
-- A `--reset` retry preserves the old evidence for inspection. The archive grows until
-  someone removes it.
-- A user patch row can override the `hmr`, `client-hmr` or `workspace-controller`
-  baseline. This is the cost of putting the baseline in the same layer stack.
+- One schema, one validation path and one `mergeSeeds` cover every seed kind. Targets need no special blocks for model providers, role files or native skill trees: those are `profile.patch` rows, `home.files` and `mounts`.
+- A new seed kind is one field on the shared `Seed` shape rather than a target-only feature.
+- A model route set by a `profile.patch` row appears in both the Settings page and sessions.
+- A `--reset` retry preserves old evidence for inspection, and the archive grows until someone cleans it up.
+- A user patch row can override the `hmr`, `client-hmr` or `workspace-controller` baseline, the cost of putting the baseline in the same layer stack.

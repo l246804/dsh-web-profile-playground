@@ -2,105 +2,122 @@
 
 <p><a href="./architecture.md">English</a> · 中文</p>
 
-本包为插件验证准备隔离的 DSH `web` profile 工作实例。已记录的设计决策见 [ADR 目录](./adr/)，术语定义见[术语表](../GLOSSARY.md)。
+本包为插件验证准备隔离的 DSH `web` profile 工作实例。面向用户的规则由根 README 统一维护：[命令行契约](../README.zh.md#cli-contract)、[配置](../README.zh.md#configuration)、[合并规则](../README.zh.md#merge-rules)和[容器与网络](../README.zh.md#containers-and-runtimes)。本文描述内部模块边界与运行时机制。已记录的设计决策见 [ADR 目录](./adr/)，规范术语见[术语表](../GLOSSARY.md)。
 
-整个仓库是一个 Vite+ 包。`src/` 存放实现，`tests/` 存放测试，仓库根目录存放配置（`package.json`、`vite.config.ts`、`tsconfig.json`、`bump.config.ts`）。`src/index.ts` 是库的入口，`src/cli.ts` 是主命令 `dsh-web-profile-playground`（别名 `dsh-wpp`）的 bin。可运行的示例见[示例总览](../examples/README.zh.md)。
+<a id="module-map"></a>
+## 模块地图
 
-CLI 命令列表、选项、JSON 信封、退出码、`data` 字段和配置字段规则集中记录在根 README 的[命令行契约](../README.zh.md#cli-contract)和[配置](../README.zh.md#configuration)章节。本文描述内部边界和运行时机制。
+“依赖”列列出每个模块导入的内部 `src/` 模块。职责列同时标明所用的外部包：`commander`、`c12`、`zod`、`tinyglobby`、`semver`、`execa`。
 
-## 模块
-
-`Depends on` 列出每个模块导入的内部 `src/` 模块。外部包（`commander`、`c12`、`zod`、`tinyglobby`、`semver`、`execa`、Node 内置模块）写在职责列中。
-
-| Module | Files | Responsibility | Depends on |
+| 模块 | 文件 | 职责 | 依赖 |
 | --- | --- | --- | --- |
-| cli | src/cli.ts | 用 `commander` 定义命令（`doctor`、`image build`、`skill`、`list`、`prepare`、`stop`），使用 `.exitOverride()` 和 `configureOutput`，让 `--json` 在处理参数错误时不触发框架退出。非 `PlaygroundError` 异常映射为 `INTERNAL`（退出码 1），并在 stderr 打印堆栈跟踪。同时运行 `doctor` 的环境检查。 | config, container, errors, image, package-meta, prepare, scenario, skill, worker |
-| index | src/index.ts | 公共库导出及其类型。 | config, container, errors, image, package-meta, prepare, scenario, seed, skill, worker |
-| config | src/config.ts | `c12` 加载（`optional: true` 时为可选，给定 `configFile` 时为必填）、加载配置文件旁的 `.env`，以及 `PlaygroundConfig`（`runtime`、`targets`、`scenarios`）的严格 zod schema。提供用于类型标注的 `defineConfig()`。 | container, errors, seed |
-| scenario | src/scenario.ts | `Scenario` schema（`id`、`steps`、`rubric`、`targets` 以及种子配置字段）、`defineScenario()`、相对 `configDir` 的 `tinyglobby` glob 匹配（支持 `!` 排除）、目标名检查、重复 `id` 检查、按 id 加载全部或单个场景。 | config (type-only), errors, seed |
-| seed | src/seed.ts | 种子配置 schema（`SeedFields`，含 `profile`、`workspace`、`dshHome`、`home`、`profileHome`、`env`、`mounts`）、路径归一化（规范 POSIX 相对路径、禁止的文件、文件与目录重叠）、挂载目标与去重规则、`mergeSeeds`（跨目标与跨场景的冲突）、`patchLayersFor`、`CORE_PATCH`、`resolveSeedEnv`。 | container, errors |
-| container | src/container.ts | `CONTAINER_LAYOUT`、`DEFAULT_CONTAINER_COMMAND`、把 `containerSpec` 转为 Docker 兼容规格并生成 `dockerRunArgs`、`runCommand`（基于 async `execa`，带 `timeout` 和 `killSignal: "SIGKILL"`，因此即使子进程捕获 `SIGTERM`，超时也总是返回 `ok: false`；另有 32 MiB 缓冲上限）。 | none |
-| image | src/image.ts | 查找宿主 `dsh` 可执行文件（`DSH_BIN`）、`dsh --version` 探测、镜像 tag 与 Docker 构建上下文、镜像存在性、版本和 pnpm 的检查（`imageProblems`）、镜像构建（`buildImage`）。 | container, errors, package-meta |
-| worker | src/worker.ts | `WorkerPaths`、`workerKey` 哈希、原子读写 `state.json`（`state.json` 错误会变成 `ConfigError`）、`listWorkerStates`、每个工作实例的 SQLite 锁、状态迁移和辅助函数（`startWorker`、`markRunning`、`markFailed`、`markStopped`）。 | container, errors |
-| prepare | src/prepare.ts | 在停止或改动既有工作实例与目录前先做运行计划校验（目标与场景的适用性、`mergeSeeds`、`resolveSeedEnv`、资源、包与挂载源是否存在、镜像检查；镜像检查本身会运行 `--rm` 一次性探测容器）；文件预置（`seedWorkspace`，以及在 `seedProfile` 中写入 `profileHome`）、`seedProfile` 的一次性设置容器、启动与停止工作实例、就绪轮询、提取启动警告（`extractStartupWarnings`）、`archiveWorkerDir`。 | config, container, errors, image, scenario, seed, worker |
-| skill | src/skill.ts | 随包 `SKILL.md`（传入 `"zh"` 时为 `SKILL.zh.md`）的绝对路径，由 `skillFilePath()` 返回，供 `skill` 子命令打印。 | none |
-| package-meta | src/package-meta.ts | 读取 `src/` 或 `dist/` 旁的 `package.json`，取得 `PACKAGE_NAME`、`PACKAGE_VERSION`、`PACKAGE_DESCRIPTION`、`CLI_BIN_NAME` 和 `NODE_ENGINE_RANGE`（通过 `semver` 实现 `satisfiesNodeEngine`）。 | none |
-| errors | src/errors.ts | `PlaygroundError` 及带退出码的子类：`UsageError`（`USAGE`，1）、`ConfigError`（`CONFIG`，1）、`ScenarioError`（`CONFIG`，1）、`EnvironmentError`（`ENVIRONMENT`，2）、`StartFailedError`（`START_FAILED`，2）。 | none |
+| `cli` | `src/cli.ts` | `commander` 命令树，配合 `.exitOverride()` 和 `configureOutput` 让 `--json` 能处理参数错误；同时运行 `doctor` 检查，并把失败映射为退出码和 JSON 信封。 | `config`、`container`、`errors`、`image`、`package-meta`、`prepare`、`scenario`、`skill`、`worker` |
+| `index` | `src/index.ts` | 公共库导出及其类型。 | `config`、`container`、`errors`、`image`、`package-meta`、`prepare`、`scenario`、`seed`、`skill`、`worker` |
+| `config` | `src/config.ts` | `c12` 配置加载，支持可选查找和读取配置文件旁的 `.env`；`PlaygroundConfig` 与 `Target` 的严格 zod schema；解析 `configFile`、`configDir` 和 `stateDir`。 | `container`、`errors`、`seed` |
+| `scenario` | `src/scenario.ts` | `Scenario` zod schema、相对 `configDir` 的 `tinyglobby` 文件匹配、场景导入、目标名与重复 `id` 检查，以及按 id 加载全部或单个场景。 | `config`（仅类型）、`errors`、`seed` |
+| `seed` | `src/seed.ts` | 种子配置 zod schema、路径归一化与冲突检查、`mergeSeeds`、`patchLayersFor`、`CORE_PATCH`、`resolveSeedEnv`。 | `container`、`errors` |
+| `container` | `src/container.ts` | `CONTAINER_LAYOUT`、`CONTAINER_PORT`、`containerName`、`containerSpec` 与 `dockerRunArgs` 的翻译，以及基于 `execa` 的 `runCommand`，带超时、超时后 `SIGKILL` 使捕获 `SIGTERM` 的子进程也不会被当作成功，以及 32 MiB 缓冲上限。 | 无 |
+| `image` | `src/image.ts` | 通过 `DSH_BIN` 查询宿主 `dsh` 版本、解析镜像 tag 与 `../docker` 构建上下文、`imageProblems` 探测、`buildImage`。 | `container`、`errors`、`package-meta` |
+| `worker` | `src/worker.ts` | `workerKey`、`WorkerPaths`、带 zod 解析的 `state.json` 读取、经临时文件重命名原子写入 `state.json`、`listWorkerStates`、每工作实例的 SQLite 锁，以及状态迁移函数 `startWorker`、`markRunning`、`markFailed` 和 `markStopped`。 | `container`、`errors` |
+| `prepare` | `src/prepare.ts` | 运行计划校验 `buildRunPlan`、`prepareWorker` 与 `stopWorker`、文件预置 `seedWorkspace` 与 `seedProfile`、设置容器、URL 与 HTTP 就绪轮询、`extractStartupWarnings`、`archiveWorkerDir`。 | `config`（仅类型）、`container`、`errors`、`image`、`scenario`（仅类型）、`seed`、`worker` |
+| `skill` | `src/skill.ts` | 通过 `skillFilePath()` 返回随包 `SKILL.md` 或 `SKILL.zh.md` 的绝对路径。 | 无 |
+| `package-meta` | `src/package-meta.ts` | 读取 `src/` 或 `dist/` 旁的 `package.json`，取得 `PACKAGE_NAME`、`PACKAGE_VERSION`、`PACKAGE_DESCRIPTION`、`CLI_BIN_NAME` 和 `NODE_ENGINE_RANGE`；用 `semver` 检查 Node 引擎范围。 | 无 |
+| `errors` | `src/errors.ts` | 携带 `code` 与 `exitCode` 字段的 `PlaygroundError`，以及 `UsageError`、`ConfigError`、`ScenarioError`、`EnvironmentError` 和 `StartFailedError` 子类。 | 无 |
 
-## 种子数据流
+<a id="prepare-lifecycle"></a>
+## 准备生命周期
 
-一个目标就是一个 `Seed`。一个场景是 `{ id, steps, rubric, targets? }` 再加上同一组可选的种子配置字段。`prepareWorker` 会先构建并校验完整的运行计划，只有校验通过后才会停止或归档任何东西：
+`prepareWorker` 先校验并快照完整的运行计划，然后才停止容器或移动工作实例目录。启动阶段直接信任计划中的值。
 
 ```text
-loadPlaygroundConfig (zod strict schema + seed path rules)
-  + loadScenarioById (zod strict scenario schema)
-  -> buildRunPlan (target known? scenario allowed on target? mergeSeeds, resolveSeedEnv,
-                   package/asset/mount sources exist? imageProblems empty?)
-  -> acquireLock (SQLite lock file beside worker dir)
-  -> stopContainer (stops and removes existing container with this key's name, if any)
-  -> if --reset: archiveWorkerDir (rename to archive/<key>-<timestamp>-<pid>; EXDEV -> copy + remove)
-  -> startWorker (create directories, write state.json as `preparing`)
-  -> seedWorkspace (workspace, home and dshHome files and assets)
-  -> seedProfile (stage tarballs, run one-shot setup container, write patch layers, then profileHome files)
-  -> startContainer (docker run --detach, poll logs for `dsh web:` URL, poll URL over HTTP)
-  -> markRunning (write state.json with `running` and `url`)
+buildRunPlan      目标存在吗？场景允许该目标吗？mergeSeeds + resolveSeedEnv？
+                  package、asset 和 mount 源是否存在？imageProblems 是否为空？
+findFreePort      省略 --port 时查找空闲端口
+acquireLock       <stateDir>/<key>.lock，SQLite BEGIN IMMEDIATE
+readWorkerState   损坏的 state.json 在这里失败
+stopContainer     对工作实例容器名执行 stop -t 10 与 rm -f
+archiveWorkerDir  仅 --reset 时执行：把 <stateDir>/<key> 移到 archive/<key>-<timestamp>-<pid>
+startWorker       创建目录并把 state.json 写为 preparing
+seedWorkspace     写入 workspace、home 和 dshHome 的文件与资源
+seedProfile       暂存安装包、运行设置容器、写入 patch 层、预置 profileHome
+startContainer    docker run --detach，轮询日志中的 dsh web 网址，再轮询网址的 HTTP 响应
+markRunning       把 state.json 写为 running 并记录宿主网址
 ```
 
-如果 `startWorker` 之后的准备阶段失败，目录会留在磁盘上，状态为 `failed` 并带 `error` 消息，本次尝试中启动的工作实例容器会被移除。如果现有的 `state.json` 无法解析，`readWorkerState` 会在停止容器或改动既有工作实例目录之前抛出 `ConfigError`，不过此时计划校验与锁获取已经执行过，`stateDir` 和 `<key>.lock` 可能已经存在；报错消息会提示用户先手动移走或删除 `<stateDir>/<key>`。`stop` 先加载配置，再检查 `--target` 与 `--all` 组合；`prepare` 加载配置后先检查 `--port` 取值范围，然后才加载场景并构建运行计划。工作实例锁被占用时会抛出 `UsageError`（`USAGE`，退出码 1），消息中指明目标与场景。`stop --all` 只考虑包含 `state.json` 的子目录（跳过 `archive/` 和无关目录），遇到个别实例停止失败会继续处理剩余实例，最后抛出首个错误。
+`prepare` 在加载场景之前先在 CLI 里校验 `--port`。`buildRunPlan` 相对 `configDir` 解析源路径、展开 `seed.env` 中的引用，并要求 `imageProblems` 为空。锁被占用时抛出 `UsageError`，消息中指明目标与场景，在 `stop` 时指明工作实例键，此时不会操作任何容器或工作实例目录。
 
-- `profile.packages` 会拼接并去重。`profile.patch` 让每个 `id` 保留一行：与目标行同 `id` 的场景行会原地替换目标行；没有 `id` 的行（例如 `insert` 列表）按顺序追加。
-- 四个根目录共享同一 `{ files, assets }` 结构：`workspace`、`dshHome`（`$DSH_HOME`）、`home`（操作系统 `HOME`）和 `profileHome`（`$DSH_HOME/profiles/web`）。目标键会归一化（对 `/` 分隔的路径调用 `posix.normalize`），因此 `./a` 与 `a` 视为冲突。冲突路径（包括文件与目录前缀重叠）和禁止的文件会抛出 `ConfigError`。
-- 两侧的 `mounts` 合并；任何位置出现重复的 `target` 值，以及非顶层或保留的 `/dsh/...` 目标都会被拒绝。
-- `MergedSeed.profile.patch` 只保存用户的 patch 行。`patchLayersFor(userPatch)` 只计算并返回两层数组而不写文件：用户行留给 `profileHome/cordis.patch.yml`，`CORE_PATCH`（禁用 `hmr` 和 `client-hmr`，把 `workspace-controller.documentsDirectory` 设为 `/dsh/documents`）去掉用户已按 `id` 覆盖的行后留给 `dshHome/cordis.patch.yml`。实际写盘由 `seedProfile` 完成，仅当 profile 层数组非空时才创建 `profileHome/cordis.patch.yml`。
+已有状态文件或工作实例目录时，不带 `--reset` 的调用抛出 `UsageError`。`--reset` 在 `stopContainer` 之后调用 `archiveWorkerDir`；`archiveWorkerDir` 把 `<stateDir>/<key>` 重命名到 `<stateDir>/archive/<key>-<timestamp>-<pid>/`，只有跨设备的 `EXDEV` 重命名才回退到 `copyDereferenced`、`makeTreeWritable` 再删除。损坏的 `state.json` 会让 `readWorkerState` 在任何停止或归档动作之前抛出 `ConfigError`。此时计划校验和锁获取已经执行，因此 `stateDir` 和 `<key>.lock` 可能已经存在；错误消息提示用户先自行移走或删除 `<stateDir>/<key>`。
 
-`seedWorkspace` 把文件和资源复制到 `workspace`、`home` 和 `dshHome`。`seedProfile` 把每个 `profile.packages` 指定的 `.tgz` 安装包复制到 `<dshHome>/.playground-packages/`（命名为 `<basename>-<sha256-12>.tgz`，使相同的安装包去重，改过的安装包得到新路径），然后在工作实例镜像的一次性容器里运行 `dsh plugin --profile web install` 和 `dsh plugin --profile web add <container-path>`，该容器沿用工作实例的挂载和宿主的 UID/GID。设置容器还会收到解析后的 `seed.env` 和额外的 `mounts`（以便安装期间使用自定义软件源 registry 或证书），并会去掉 `--publish` 选项，因为它不提供 HTTP 端口。之后它写入 patch 层（profile 层为空时跳过）并为 `profileHome` 写入文件和资源。
+`startWorker` 之后若准备失败，`markFailed` 记录 `failed` 状态和错误消息。设置容器在其 `finally` 中移除，`startContainer` 在工作实例启动失败时移除容器。
 
-资源复制（`copyDereferenced`）会显式解析符号链接，而不依赖 `fs.cpSync` 的 `dereference`，因为 Node 24 不会解引用目录里嵌套的符号链接。`readonly: true` 只对复制后的工作实例文件把目录设为 `0555`、文件设为 `0444`，从不改动源文件。执行 `--reset` 时，`archiveWorkerDir` 把 `<stateDir>/<key>` 重命名为 `<stateDir>/archive/<key>-<timestamp>-<pid>/`（同一文件系统上的重命名是原子的）。只有跨设备的 `EXDEV` 错误才触发先复制再删除的回退路径，该路径在删除旧目录树前会恢复目录的写权限位。
+`prepare` 期间，`SIGINT` 和 `SIGTERM` 处理器停止工作实例容器，在状态文件存在时把状态标记为 `failed`，并以 130 或 143 退出。锁在 `finally` 中释放，进程退出时 SQLite 也会释放它。
 
-`resolveSeedEnv` 把 `seed.env` 中的每个 `${VAR}`（`[A-Za-z_][A-Za-z0-9_]*`）替换为宿主环境变量的值（只查自有属性）；缺失变量会抛出 `ConfigError`。保留的容器变量名（`DSH_HOME`、`HOME`、`XDG_RUNTIME_DIR`、`TMPDIR`、`DSH_PORT`、`DSH_HOST`）总会从 `extraEnv` 中静默滤除而不报错，由演练场自己设定。其中 `DSH_HOST` 仅在 `host` 网络模式下设为 `127.0.0.1`。
+`ALLOWED_TRANSITIONS` 定义的工作实例状态机如下：
 
+- `startWorker` 写入 `preparing`，已有状态文件或目录时拒绝创建。
+- `preparing` 可进入 `running`，`markRunning` 会设置 `url` 并清除 `error`；也可进入 `failed`，`markFailed` 会设置 `error`。
+- `preparing`、`running` 和 `failed` 都可进入 `stopped`，由 `markStopped` 标记；`stopWorker` 对已停止的工作实例返回原状态，否则停止容器并标记为 `stopped`。
+- `stopped` 没有迁出路径。重建必须先走 `prepare --reset`，它会先归档旧目录。
+
+`startContainer` 运行 `dockerRunArgs` 后，`waitForUrl` 每 250 毫秒轮询一次 `docker logs --timestamps`，直到出现 `dsh web: http://...`；它通过 `combineLogStreams` 合并 stdout 与 stderr 并写入 `web.log`。容器在打印网址前退出或超过截止时间时抛出 `StartFailedError`。`normalizeDshUrl` 把上报的网址改写为 `127.0.0.1:<hostPort>`，`waitForHttpReady` 在 120 秒截止前接受任意 HTTP 响应，重定向或 404 也算就绪。之后 `extractStartupWarnings` 读取 `web.log`，保留不缩进的 `dsh: warning:` 行，以及详情以 `failed` 或 `pending` 开头、或详情首词以 `Error` 结尾的 `<id> (<name>):` 行。
+
+<a id="worker-layout"></a>
 ## 工作实例磁盘布局
 
 ```text
 <stateDir>/
-  <key>.lock                  SQLite 工作实例锁文件
+  <key>.lock                  SQLite 锁，命令操作该工作实例期间持有
   <key>/
-    state.json
-    web.log                   按日志时间戳排序的容器 stdout/stderr 合并输出
-    dsh-home/                 ($DSH_HOME)
+    state.json                状态记录，先写临时文件再重命名，原子替换
+    web.log                   按时间戳合并的容器 stdout 与 stderr
+    home/                     操作系统 HOME，挂载到 /dsh/home
+    dsh-home/                 DSH_HOME，挂载到 /dsh/dsh-home
       profiles/
-        web/                  ($DSH_HOME/profiles/web，即 profileHome)
-      cordis.patch.yml        (home 层隔离层)
-      sessions/               (如果该 DSH 版本把会话持久化在这里；0.4.x 用 storages/)
-      storages/
-    .playground-packages/   (暂存的 .tgz 安装包)
-    home/                     ($HOME，操作系统家目录)
-    documents/                (/dsh/documents)
+        web/                  $DSH_HOME/profiles/web，即 profileHome 种子根目录
+      cordis.patch.yml        home 层 patch 行
+      .playground-packages/   暂存的插件安装包
+    documents/                挂载到 /dsh/documents
       deepseek-harness/
-        default-workspace/    (默认工作区)
-    tmp/                      ($TMPDIR, /dsh/tmp)
-    xdg-runtime/              ($XDG_RUNTIME_DIR, /dsh/runtime, 权限 0700)
+        default-workspace/    默认工作区与容器工作目录
+    tmp/                      TMPDIR，挂载到 /dsh/tmp
+    xdg-runtime/              XDG_RUNTIME_DIR，挂载到 /dsh/runtime，权限 0700
   archive/
     <key>-<timestamp>-<pid>/
 ```
 
-`key` 是 `resolve(configFile)`、一个 NUL 字节（`\0`）、`target`、`\0` 和 `scenarioId` 的 sha256 的前 12 个十六进制字符（手动预览用空字符串 `""`，绝不用字面量 `"preview"`）。固定的容器挂载是：`documents` 到 `/dsh/documents`、`dsh-home` 到 `/dsh/dsh-home`、`home` 到 `/dsh/home`、`tmp` 到 `/dsh/tmp`、`xdg-runtime` 到 `/dsh/runtime`。`profileHome` 位于 `dsh-home` 内，因此不需要单独挂载。`stateDir` 默认是配置文件旁的 `.dsh-playground`。
+`workerKey(configFile, target, scenarioId)` 对 `resolve(configFile)`、NUL 字节、`target`、NUL 字节和 `scenarioId` 做哈希并保留前 12 个十六进制字符。手动预览传入 `""`，因此名为 `preview` 的场景会落到不同的工作实例。`containerName` 在键前加 `dsh-playground-` 前缀，设置容器名为 `<containerName>-setup`。`stateDir` 相对 `configDir` 解析，默认为 `.dsh-playground`。
 
-当 `networkMode: "bridge"` 时，容器在 `CONTAINER_PORT`（8080）上绑定其网桥地址，Docker 将其发布为 `127.0.0.1:<hostPort>:8080`，并添加 `--add-host host.docker.internal:host-gateway`。当 `networkMode: "host"` 时，使用 `--network host`，`DSH_PORT` 和 `DSH_HOST` 在 `127.0.0.1` 上绑定 `hostPort`。在 Linux 上，容器以宿主进程的 `--user <uid>:<gid>` 运行。
+`WorkerPaths` 把树中的五个固定挂载、作为 `workdir` 的默认工作区，以及种子配置里的 `mounts` 项传给 `containerSpec`。`profileHome` 位于 `dsh-home` 内，不需要单独挂载。`cordis.patch.yml` 与 `.playground-packages` 由 `seedProfile` 写入。
 
-## 镜像与生命周期
+DSH 在 `web.log` 中打印的是容器路径；对应的宿主路径取自 `prepare --json` 返回的 `data.dshHome`、`data.home`、`data.profileHome` 和 `data.workspace`。
 
-`dsh-web-profile-playground image build` 从 `docker/` 构建镜像（路径相对 `image.ts` 或其打包后的 chunk 解析），tag 为 `dsh-web-profile-playground:<host-dsh-version>-<arch>`（`x64` 用 `amd64`，`arm64` 用 `arm64`），构建参数为 `DSH_VERSION`。基础镜像是 `node:24-slim`；Dockerfile 用 npm 全局安装 `pnpm`（`PNPM_VERSION` 参数，默认 `12.15.0`）和 `@deepseek-ai/dsh`，把 `docker/entrypoint.sh` 复制到 `/usr/local/bin/dsh-web-entrypoint` 并把它设为 `ENTRYPOINT`。
+<a id="seed-and-patch-layers"></a>
+## 种子配置与 patch 层
 
-`entrypoint.sh` 导出 `DSH_HOME`、`HOME`、`XDG_RUNTIME_DIR`、`TMPDIR`、`DSH_PORT`，把绑定主机解析为 `DSH_HOST` 或 `hostname -I` 给出的第一个非回环 IP，并 `exec` `dsh web --port "$DSH_PORT" --host "$host" --no-open "$@"`。
+`mergeSeeds` 生成 `MergedSeed`，`buildRunPlan` 从中快照启动阶段使用的值。`seedWorkspace` 写入 `workspace`、`home` 和 `dshHome` 的文件与资源；`profileHome` 的文件等设置容器结束后再写，因为 profile 初始化会清掉提前写入的文件。
 
-工作实例状态机（`src/worker.ts` 中的 `ALLOWED_TRANSITIONS`）如下：
+`seedProfile` 把每个 `profile.packages` 安装包复制到 `<dshHome>/.playground-packages/`，文件名为 `<去掉 .tgz 的基名>-<sha256-12>.tgz`，内容相同的安装包共用一个路径。随后它在一次性设置容器里执行 `dsh plugin --profile web install` 和每个安装包对应的 `dsh plugin --profile web add <容器内路径>`，命令用 `&&` 连接。设置容器沿用工作实例镜像、工作实例路径、解析后的 `seed.env`、种子配置的 `mounts` 和网络模式，名称为 `<containerName>-setup`；`dockerRunArgs` 会过滤掉 `--detach` 与 `--publish`，入口替换为 `sh -c`，超时 300 秒，并在 `finally` 中执行 `rm -f`。
 
-- `startWorker` 写入一条新的 `preparing` 记录（仅当没有 `state.json` 且没有工作实例目录时允许）。
-- `preparing -> running`（`markRunning`，设置 `url`）和 `preparing -> failed`（`markFailed`，设置 `error`）。
-- `preparing -> stopped`、`running -> stopped` 和 `failed -> stopped`（`markStopped`；`stop` 对已停止的工作实例是幂等的，并对任何非 `stopped` 状态停止并移除容器）。
-- `stopped` 没有迁出路径：重建已存在的工作实例一律走 `prepare --reset`，它会先归档旧目录。
+`patchLayersFor(userPatch)` 把 patch 行分到两个文件。用户行进入 `profileHome/cordis.patch.yml`，`seedProfile` 仅在该层有行时创建它。`CORE_PATCH` 中没有被用户 patch 以相同 `id` 覆盖的行进入 `dshHome/cordis.patch.yml`，`seedProfile` 每次都会写入该文件。两个文件都写成 JSON 数组，YAML 可直接解析。`seedProfile` 在写入 patch 层之后预置 `profileHome` 的文件与资源。
 
-在 `prepare` 和 `prepare --reset` 期间，CLI 会监听 `SIGINT` 和 `SIGTERM`（直到本次尝试结束）：收到信号时，它停止并移除工作实例容器，在 `state.json` 仍可写时标记为 `failed`，释放锁并退出（`SIGINT` 为 130，`SIGTERM` 为 143）。
+`applyFileSeed` 在写入前用 `destinationInside` 校验每个目标路径。`copyDereferenced` 显式解析符号链接，因为 Node 24 的 `cpSync` 会忽略目录内嵌套符号链接的 `dereference` 选项；遇到符号链接环时抛出 `ConfigError`。`readonly: true` 把复制后的目录设为 `0555`、文件设为 `0444`，跳过符号链接，不改源文件。`resolveSeedEnv` 把每个 `${VAR}` 替换为宿主环境变量的自有属性值，变量未设置时抛出 `ConfigError`。
 
-`prepare` 轮询 `docker logs --timestamps` 寻找 `dsh web: http://...` 行，然后反复请求改写后的回环 URL，直到收到任意 HTTP 响应，默认最长 120 秒。启动警告提取（`extractStartupWarnings`）会挑选以 `dsh: warning:` 开头的非缩进行，以及形状为 `<id> (<package>): failed...`、`Error...`、`pending...` 的插件条目结果行。日志和 CLI 输出中的容器挂载路径属于容器，不是宿主：读取宿主文件时请用 `data.dshHome`、`data.home` 和 `data.workspace`。
+<a id="cli-error-boundaries"></a>
+## CLI 与错误边界
+
+`errors.ts` 定义带 `code` 与 `exitCode` 字段的 `PlaygroundError`，两个字段由子类固定。`config.ts` 与 `seed.ts` 抛出 `ConfigError`，`scenario.ts` 抛出 `ScenarioError`，两者都是 `CONFIG`、退出码 1。选项缺失、目标不存在、场景不适用、工作实例已存在和锁被占用抛出 `UsageError`，错误码 `USAGE`、退出码 1。镜像与容器相关失败抛出 `EnvironmentError`，错误码 `ENVIRONMENT`、退出码 2。容器启动与就绪失败抛出 `StartFailedError`，错误码 `START_FAILED`、退出码 2。
+
+`cli.ts` 用 `runSafely` 包裹每个动作：`PlaygroundError` 按自身的 `code` 与 `exitCode` 输出，其他异常映射为 `INTERNAL`、退出码 1，并在标准错误打印堆栈。带 `--json` 时，失败在标准输出打印一行 `{ ok: false, command, error: { code, message } }`；不带时把 `<command>: <message>` 写到标准错误。`main` 捕获 `CommanderError`：完全不带参数运行时把帮助写到标准错误并以退出码 1 结束；`--help` 和 `--version` 输出纯文本并以退出码 0 结束（跟在子命令后并带 `--json` 时也一样）；根命令后的 `--json` 等未知选项转为 `UsageError`，在标准输出报告 `USAGE` JSON。`doctor` 任一项检查失败时设置退出码 2 和 `ENVIRONMENT` 错误码，并带上 `data.checks`。
+
+`stop` 先加载配置，再把同时传入 `--target` 与 `--all` 判为 `UsageError`。`stop --all` 只扫描除 `archive` 外包含 `state.json` 的子目录，遇到个别失败继续处理其余实例，最后抛出首个错误。
+
+<a id="image-and-runtime"></a>
+## 镜像与运行环境
+
+`dshVersion()` 用 `DSH_BIN` 或 `dsh` 在宿主上执行 `--version` 并取输出的第一行，失败时抛出 `EnvironmentError`。`imageTag` 生成 `<CLI_BIN_NAME>:<宿主 dsh 版本>-<arch>`，当前仓库名称为 `dsh-web-profile-playground`，`x64` 映射为 `amd64`，`arm64` 映射为 `arm64`，其他架构直接报错。`buildImage` 传入 `--build-arg DSH_VERSION=<version> -t <tag>`，超时 600 秒，并从 `import.meta.url` 解析 `../docker` 上下文，因此 `src/` 和打包后的 `dist/` chunk 都能找到 `docker/`。`imageProblems` 依次用 `image inspect`、`run --rm --entrypoint dsh <tag> --version` 比对宿主版本、`run --rm --entrypoint pnpm <tag> --version` 检查镜像，前一步失败即返回。
+
+`doctor` 依次检查 Node 是否满足 `NODE_ENGINE_RANGE`、容器命令行版本、宿主 `dshVersion()` 和 `imageProblems`；容器命令行或宿主 `dsh` 检查失败时跳过镜像检查。没有配置文件时，`doctor` 和 `image build` 使用 `["docker"]`。
+
+`docker/Dockerfile` 基于 `node:24-slim`，接收 `DSH_VERSION` 和 `PNPM_VERSION` 两个构建参数，后者默认 `12.15.0`；用 npm 全局安装 `pnpm` 与 `@deepseek-ai/dsh`，把 `entrypoint.sh` 复制为 `/usr/local/bin/dsh-web-entrypoint` 并设为 `ENTRYPOINT`。入口脚本为 `DSH_HOME`、`HOME`、`XDG_RUNTIME_DIR`、`TMPDIR` 和 `DSH_PORT` 填入默认值，绑定地址取 `DSH_HOST` 或 `hostname -I` 输出的第一个 IP，然后 exec `dsh web --port "$DSH_PORT" --host "$host" --no-open "$@"`。
+
+`containerSpec` 把工作实例翻译成 Docker 兼容规格：固定挂载、作为 `workdir` 的默认工作区、Linux 上的用户 `<uid>:<gid>`、核心变量 `DSH_HOME`、`HOME`、`XDG_RUNTIME_DIR`、`TMPDIR` 和 `DSH_PORT`，以及 `host` 模式下的 `DSH_HOST=127.0.0.1`。`seed.env` 中与这些核心变量同名的条目会被丢弃。`bridge` 模式下容器端口为 8080，`dockerRunArgs` 发布 `127.0.0.1:<hostPort>:8080` 并添加 `--add-host host.docker.internal:host-gateway`；`host` 模式下容器用 `--network host` 绑定 `hostPort`。`dockerRunArgs` 还输出只读根文件系统、`--init`、上限 512 MiB 的 `/tmp` tmpfs、`--cap-drop ALL`、`no-new-privileges`、挂载和环境变量。
