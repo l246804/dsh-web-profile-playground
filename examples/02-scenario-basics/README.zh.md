@@ -32,4 +32,4 @@ node ../../dist/cli.mjs prepare --target unattended --scenario workspace-note
 
 ## 自定义网关的 `baseURL`
 
-`bridge` 网络模式下的网络与网关访问规则见根 README 的[容器与网络](../README.zh.md#containers-and-runtimes)章节。`patches.ts` 末尾有以注释形式给出的 `llm-pi-ai` 示例，可以直接照抄，其中宿主机网关 `baseURL` 写成 `http://host.docker.internal:<port>/v1`。
+`bridge` 网络模式下的网络与网关访问规则见根 README 的[容器与网络](../../README.zh.md#containers-and-runtimes)章节。`patches.ts` 末尾有以注释形式给出的 `llm-pi-ai` 示例，可以直接照抄，其中宿主机网关 `baseURL` 写成 `http://host.docker.internal:<port>/v1`。

@@ -184,7 +184,7 @@ cd playground && pnpm exec dsh-wpp stop --all
 pnpm exec dsh-wpp prepare --target local --scenario hello --config playground/playground.config.ts --json
 ```
 
-智能体会读取返回的 `data.scenarioFile` 里的 `steps` 和 `rubric` 逐步执行。`rubric` 只由验证者掌握，不会发给被测会话。收集完页面截图和会话证据后，智能体逐项给出 `pass`、`fail` 或 `unverified` 判定结论，并在最后停止实例。
+智能体会读取返回的 `data.scenarioFile` 里的 `steps` 和 `rubric` 逐步执行。`rubric` 只由验证智能体掌握，不会发给被测会话。收集完页面截图和会话证据后，智能体逐项给出 `pass`、`fail` 或 `unverified` 判定结论，并在最后停止实例。
 
 > [!TIP]
 > 因为 `local` 引用了 `${DEEPSEEK_API_KEY}`，执行前请先 `export DEEPSEEK_API_KEY=...`（或写入 `playground/.env`）。
@@ -192,7 +192,7 @@ pnpm exec dsh-wpp prepare --target local --scenario hello --config playground/pl
 <a id="how-verification-works"></a>
 ## 🧪 验证技能
 
-随包附带的验证技能是一份写给智能体的操作手册，涵盖临时界面验证、场景运行和手动预览三种用法，并说明了完整截图的方法、会话证据查询脚本以及 `pass`、`fail`、`unverified` 三种判定结论。完整内容可以直接阅读[验证技能](./skills/dsh-web-profile-playground/SKILL.zh.md)。
+随包附带的验证技能是一份写给智能体的操作手册，涵盖临时界面验证、场景运行和手动预览三种用法，并说明了完整截图的方法、如何读取当前运行版本的会话证据，以及 `pass`、`fail`、`unverified` 三种判定结论。完整内容可以直接阅读[验证技能](./skills/dsh-web-profile-playground/SKILL.zh.md)。
 
 有两种方式让项目里的智能体用上这份技能：
 

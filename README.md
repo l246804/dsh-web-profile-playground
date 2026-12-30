@@ -193,7 +193,7 @@ An agent following the skill reads `steps` and `rubric` from `data.scenarioFile`
 <a id="how-verification-works"></a>
 ## 🧪 Verification skill
 
-The bundled verification skill is a playbook written for agents. It covers ad-hoc UI verification, scenario runs and manual previews, and explains how to take complete screenshots, query session evidence and judge `pass`, `fail` or `unverified` verdicts. Read the full text in [the verification skill](./skills/dsh-web-profile-playground/SKILL.md).
+The bundled verification skill is a playbook written for agents. It covers ad-hoc UI verification, scenario runs and manual previews, and explains how to take complete screenshots, read session evidence from the running DSH version and judge `pass`, `fail` or `unverified` verdicts. Read the full text in [the verification skill](./skills/dsh-web-profile-playground/SKILL.md).
 
 There are two ways to give the skill to an agent in your project:
 
