@@ -119,11 +119,11 @@ export default defineScenario({
     },
   ],
   rubric: "Pass when README.md appears in the default workspace.",
-  targets: ["clean"],
+  targets: ["local"],
 });
 ```
 
-A scenario's `targets` field restricts which targets it may run on. Writing `["clean"]` allows it to run only on the `clean` target; omitting `targets` allows it on any target.
+A scenario's `targets` field restricts which targets it may run on. Writing `["local"]` allows it to run only on the `local` target because `README.md` is seeded there. Omitting `targets` allows it on any target.
 
 ### 2. Manual preview (open the page yourself)
 
@@ -181,10 +181,10 @@ The agent opens the worker in its own browser session, checks each item, takes c
 When scenarios already define steps and criteria, run them via an agent or follow the skill:
 
 ```sh
-pnpm exec dsh-playground prepare --target clean --scenario hello --config playground/playground.config.ts --json
+pnpm exec dsh-playground prepare --target local --scenario hello --config playground/playground.config.ts --json
 ```
 
-An agent following the skill reads `steps` and `rubric` from `data.scenarioFile` and executes the steps in order (`rubric` stays with the verifier and is never sent to the session under test). It collects page screenshots and session evidence, gives each item a `pass`, `fail`, or `unverified` verdict, and stops the worker afterwards.
+An agent following the skill reads `steps` and `rubric` from `data.scenarioFile` and executes the steps in order (`rubric` stays with the verifier and is never sent to the session under test). It collects page screenshots and session evidence, gives each item a pass, fail or unverified verdict, and stops the worker afterwards.
 
 > [!TIP]
 > If your target or scenario sends model messages, make sure the model credentials on the host are available first (for example `export DEEPSEEK_API_KEY=...` or `playground/.env`).
@@ -229,10 +229,10 @@ Before running or checking playground scenarios, invoke the `dsh-web-profile-pla
 
 ### Path and lookup rules
 
-- By default the CLI looks for `playground.config.{ts,mts,js,mjs,cjs}` in the **current working directory only** and does not search parent directories. Otherwise pass `--config <path>` after the subcommand.
+- By default the CLI looks for a config module named `playground.config` in the **current working directory only** and does not search parent directories. Supported formats include common script and data modules. Otherwise pass `--config <path>` after the subcommand.
 - `.env` beside the config file is loaded into the host environment without overwriting variables that are already set.
 - All relative paths in the config (`runtime.stateDir`, `scenarios`, `profile.packages`, `assets` sources, `mounts.source`) resolve relative to the **config file's directory**.
-- Every object uses strict validation. Unknown fields fail with `CONFIG` and the field path before any container starts.
+- Top-level config, targets, scenarios, and path/mount objects use strict field validation, so unknown fields fail with `CONFIG` and the field path before startup. `profile.patch` rows override loader entries and pass extra override fields through verbatim.
 
 ### Top-level fields
 
@@ -271,10 +271,10 @@ Targets and scenarios share the same optional seed fields:
 | `mounts` | `{ source, target, readonly? }[]` | Extra bind mounts. `readonly` defaults to `true`. |
 
 Constraints (all validated before touching containers):
-- `files` maps a relative path to a UTF-8 string. `assets` maps a relative destination to a source path string (relative to the config directory) or `{ source, readonly }` (where `readonly` defaults to `false` and applies only to the copied worker files). Symlinks are dereferenced to real content.
-- Destination paths cannot escape the root (`..`) or overlap as file and parent directory, nor collide with paths declared by the other side. Writing `cordis.patch.yml` directly in `dshHome` or `profileHome` is rejected (use `profile.patch`); writing `package.json` directly in `profileHome` is rejected (use `profile.packages`).
-- `mounts.target` must be a new top-level directory under `/dsh` (such as `/dsh/team-skills`). No nested paths, `.`, `..`, `:`, or `\`, and no collisions with built-in mounts (`/dsh/documents`, `/dsh/dsh-home`, `/dsh/home`, `/dsh/tmp`, `/dsh/runtime`). `mounts.source` must be an existing relative path inside the config directory, and cannot point to `/` or the config directory itself.
-- `env` cannot override core container variables (`DSH_HOME`, `HOME`, `XDG_RUNTIME_DIR`, `TMPDIR`, `DSH_PORT`, `DSH_HOST`).
+- `files` maps a relative path to a UTF-8 string. `assets` maps a relative destination to a source path string or `{ source, readonly }`. Source paths resolve relative to the config directory and must not be absolute. In `assets`, `readonly` defaults to `false` and applies only to the copied worker files. Symlinks are dereferenced to real content.
+- Destination paths cannot escape the root or overlap as file and parent directory, nor collide with paths declared by the other side. Writing `cordis.patch.yml` directly in `dshHome` or `profileHome` is rejected (use `profile.patch`); writing `package.json` directly in `profileHome` is rejected (use `profile.packages`).
+- `mounts.target` must be a new top-level directory under `/dsh` (such as `/dsh/team-skills`). No nested paths, `.`, `..`, `:`, or `\`, and no collisions with built-in mounts (`/dsh/documents`, `/dsh/dsh-home`, `/dsh/home`, `/dsh/tmp`, `/dsh/runtime`). Both `mounts.source` and `assets` sources must be existing relative paths, never absolute paths, and cannot point to `/` or the config directory itself.
+- `DSH_HOME`, `HOME`, `XDG_RUNTIME_DIR`, `TMPDIR` and `DSH_PORT` — plus `DSH_HOST` in `host` network mode — are managed by the playground and always take precedence. Any `env` entries with those names are silently ignored rather than raising an error.
 
 <a id="merge-rules"></a>
 ### Merge rules
@@ -298,29 +298,29 @@ If a worker's `state.json` is corrupt and cannot be parsed, the playground never
 
 ### General rules
 
-- **With `--json`**: stdout is a single JSON line (including argument errors). Success is `{ "ok": true, "command": "<name>", "data": ... }` (exit 0). Failure is `{ "ok": false, "command": "<name>", "error": { "code", "message" } }` (`doctor` also includes `data: { checks }` on failure).
+- **With `--json`**: stdout is a single JSON line, including argument errors. Success is `{ "ok": true, "command": "<name>", "data": ... }` (exit 0). Failure is `{ "ok": false, "command": "<name>", "error": { "code", "message" } }`. On failure, read `error.code` and `error.message` for the reason, and check `data` for any additional details when present.
 - **Without `--json`**: stdout prints human-readable text; errors go to stderr.
-- **`--help` and `--version`**: print plain text and exit 0 (`--help` stays plain text even with `--json`). Running with no subcommand prints help and exits 1 (with `--json`, stdout gets a `USAGE` JSON line).
-- **Flag placement**: `--config` is a subcommand option and must come after the subcommand. All subcommands except `skill` accept `--config` and `--json`.
+- **`--help` and `--version`**: print plain text and exit 0. Running with no subcommand prints help and exits 1, writing a `USAGE` JSON line to stdout when the parser classifies it as a missing subcommand and `--json` is present.
+- **Flag placement**: `--config` is a subcommand option after the subcommand and is accepted by every command except `skill`. Argument syntax and required flags are checked before config loading, while value checks such as port range and conflicting `stop` flags run after config loads.
 
 ### Commands
 
 | Command | Required | Optional | What it does | `data` on success |
 | --- | --- | --- | --- | --- |
-| `doctor` | — | `--config` | Checks Node (`engines.node`), container CLI, host `dsh --version`, and image tag/version/pnpm inside the image. Works without a config (defaults to `["docker"]`). | `{ checks: [{ name, ok, detail }] }` (`name` is `node`, `containerCommand`, `dsh`, plus `image` when the first checks pass) |
+| `doctor` | — | `--config` | Checks Node (`engines.node`), container CLI, host `dsh --version` and image readiness. Works without a config (defaults to `["docker"]`). The `image` check runs only when both container CLI and `dsh --version` succeed. | `{ checks: [{ name, ok, detail }] }` |
 | `image build` | — | `--config` | Builds image `dsh-playground:<host-dsh-version>-<arch>`. Works without a config. | `{ image }` |
 | `skill` | — | `--zh`, `--json` | Prints the bundled skill path (`SKILL.md` by default, `SKILL.zh.md` with `--zh`). No config or Docker needed. Prints plain path without `--json`. | `{ path }` |
 | `list` | — | `--config` | Lists matched scenarios and recorded workers in `stateDir` (does not list config `targets` keys). | `{ scenarios: [{ id, file, targets }], workers: [...] }` |
 | `prepare` | `--target <name>` | `--scenario <id>`, `--reset`, `--port <1-65535>`, `--config` | Validates seeds, starts a worker, and waits up to 120s for HTTP. Omit `--scenario` for ad-hoc UI checks or manual preview. Existing workers need `--reset`. | See `prepare` fields below |
-| `stop` | `--target <name>` or `--all` | `--scenario <id>`, `--config` | Stops and removes containers, marks them `stopped`, and keeps files. Without `--scenario` stops only the target's scenario-less worker; `--all` stops every worker for this config. Idempotent. | `{ stopped: [...] }` |
+| `stop` | `--target <name>` or `--all` | `--scenario <id>`, `--config` | Stops and removes containers, marks them `stopped` and keeps files. Without `--scenario` stops only the target's scenario-less worker. `--all` attempts to stop every worker for this config, continuing past individual failures and exiting with the first error afterwards. Idempotent. | `{ stopped: [...] }` |
 
-Worker objects in `list` and `stop` contain `version`, `key`, `target`, `scenario`, `status` (`preparing` / `running` / `stopped` / `failed`), `containerName`, optional `url` and `error`, `createdAt`, `updatedAt`, and `paths` (host paths `root`, `stateFile`, `logFile`, `home`, `dshHome`, `profileHome`, `documents`, `workspace`, `tmp`, `runtime`).
+`list` entries under `workers` pair state fields with `paths` (host paths `root`, `stateFile`, `logFile`, `home`, `dshHome`, `profileHome`, `documents`, `workspace`, `tmp`, `runtime`). `stop` entries in `stopped` contain only the state fields: `version`, `key`, `target`, `scenario`, `status` (`preparing`, `running`, `stopped` or `failed`), `containerName`, optional `url` and `error`, `createdAt` and `updatedAt`.
 
 ### Error codes
 
 | `error.code` | Exit | Typical causes |
 | --- | --- | --- |
-| `USAGE` | 1 | Unknown subcommand or flag, missing required flag, invalid `--port`, unknown target name (message lists valid targets), scenario not applicable to target, existing worker without `--reset`, worker locked by another process, passing `--target` with `--all`, or `stop` on a nonexistent worker. |
+| `USAGE` | 1 | Unknown subcommand or flag, or missing required flag. Once config loads: invalid `--port` value, unknown target name (message lists valid targets), scenario not applicable to target, existing worker without `--reset`, worker locked by another process, `--target` combined with `--all`, or `stop` on a nonexistent worker. |
 | `CONFIG` | 1 | Missing or invalid config; scenario file missing default export, invalid schema, unknown `id`, duplicate `id`, or `targets` naming an unknown target; path escape/overlap/forbidden file/mount conflict; missing package tarball, asset, or mount source; unset `${VAR}` in `env`; corrupt `state.json`. |
 | `ENVIRONMENT` | 2 | Container CLI not runnable, unreadable `dsh --version`, missing or mismatched image, `doctor` failed, profile setup container failed, or `stop` failed to stop a container. |
 | `START_FAILED` | 2 | Container exited before printing a URL, or URL did not answer HTTP within the timeout. |

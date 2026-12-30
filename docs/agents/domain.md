@@ -1,11 +1,15 @@
 # Domain documents
 
-This repository has one domain context at the repository root. Its glossary is `GLOSSARY.md`. Its decisions live in `docs/adr/`.
+<p>English · <a href="./domain.zh.md">中文</a></p>
 
-Before exploring an area, read the root `GLOSSARY.md`. Read relevant decisions in `docs/adr/`. If these documents do not yet exist, continue with the task.
+This repository has one domain context at its root. Its glossary is `GLOSSARY.md` and its decision records live in `docs/adr/`.
 
-Use the glossary's preferred terms in proposals, issues, and tests. Each glossary entry lists its English term (`**Term**:`) and canonical Chinese translation (`中文：`); use the English term in English `.md` files and the Chinese translation in prose in `.zh.md` files (keeping code identifiers in English backticks per the glossary's writing conventions). When a word is missing, check whether an existing term already expresses the concept. Bring genuinely new or ambiguous language to `domain-modeling` during design. It creates a glossary when a term is settled and an ADR directory when a decision warrants a record. New ADRs must be written in English `docs/adr/NNNN-*.md` with a matching `docs/adr/NNNN-*.zh.md` Chinese counterpart.
+Before exploring an area, read `GLOSSARY.md` and relevant ADRs in `docs/adr/`. If one of them does not exist yet, continue with the task.
 
-If a proposal conflicts with a recorded choice, identify the record by its title or filename and explain what warrants reconsidering it.
+Use the glossary's preferred terms in proposals, issues and tests. Each glossary entry lists its English term (`**Term**:`) and canonical Chinese translation (`中文：`). Use the English term in English `.md` files and the Chinese translation in `.zh.md` prose, keeping code identifiers in English backticks per the glossary's conventions.
 
-Before finishing an implementation or review, check whether the work settled a new design trade-off or changed a recorded decision. For a new choice, use `domain-modeling` to decide whether to propose an ADR. When a new decision supersedes an old one, follow the skill's ADR format to replace the old record and explain why the old approach was dropped. A refactor that preserves the choice and its rationale needs no ADR edit.
+When a term is missing or ambiguous, check whether an existing glossary term already expresses the concept. Use the `domain-modeling` skill for new or contested terms and for deciding whether a design trade-off warrants an ADR. It is installed locally in this repository under `.agents/skills/domain-modeling` (tracked in `skills-lock.json`); restore it with `npx skills install` when working from a fresh clone.
+
+When proposing a change that conflicts with a recorded decision, cite the ADR by title or filename and explain what has changed since it was accepted.
+
+Before finishing an implementation or review, check whether the work settled a new design trade-off or superseded a recorded decision. For a new ADR, create a pair `docs/adr/NNNN-*.md` in English and `docs/adr/NNNN-*.zh.md` in Chinese. When a new decision supersedes an old one, replace or mark the old record using the ADR format from `domain-modeling` and explain in both language files why the old approach was dropped. A refactor that preserves the decision and its rationale does not need an ADR change.

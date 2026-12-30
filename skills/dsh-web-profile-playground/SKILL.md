@@ -30,7 +30,7 @@ If no config file exists or `targets` is empty, tell the user and ask what targe
 ## Workflow
 
 1. **Check targets and environment.** Find the config file (from the user, or `playground.config.*` in the current directory) and check its `targets` for the target name you will use. Run `dsh-playground doctor --json` (with `--config <path>` if needed). If `doctor` fails only on `image` (worker image missing or version mismatch), run `dsh-playground image build --json`, then run `doctor --json` again.
-   Done when the target name exists in `targets` and `doctor` exits 0 with `ok: true` and every item in `data.checks` has `ok: true`. If `doctor` still fails, report the failed check in `data.checks` to the user instead of starting a worker.
+   Done when the target name exists in `targets` and `doctor` exits 0 with `ok: true` and every item in `data.checks` has `ok: true`. If `doctor` fails, report `error.message` and, when `data` is present, also report failed entries in `data.checks` instead of starting a worker.
 
 2. **Start a worker.** Run `prepare` for the mode you chose:
    - Scenario run: `dsh-playground prepare --target <name> --scenario <id> --json`
@@ -54,7 +54,7 @@ If no config file exists or `targets` is empty, tell the user and ask what targe
 
 ## CLI reference
 
-Pass `--config <path>` after the subcommand when the config file is not in your current working directory, for example `dsh-playground list --config playground/playground.config.ts`. Without `--config`, the CLI looks for `playground.config.{ts,mts,js,mjs,cjs}` in the current working directory only and does not search parent directories. Relative paths inside the config (such as `stateDir`, `scenarios`, `profile.packages` and mount sources) resolve relative to the config file's directory.
+Pass `--config <path>` after the subcommand when the config file is not in your current working directory, for example `dsh-playground list --config playground/playground.config.ts`. Without `--config`, the CLI looks only in the current working directory for a config module named `playground.config` (script or data formats supported by the loader) and does not search parent directories. Relative paths inside the config (such as `stateDir`, `scenarios`, `profile.packages` and mount sources) resolve relative to the config file's directory.
 
 Use `dsh-playground list --json` to see scenario definitions and recorded workers, not to enumerate config targets. In its `data`:
 - `scenarios` is `[{ id, file, targets }]`, where `targets` is the scenario's allowed target names (`null` means all config targets are allowed).
@@ -70,11 +70,11 @@ Use `dsh-playground list --json` to see scenario definitions and recorded worker
 | `dsh-playground stop` | `--target <name>` or `--all` | `--scenario <id>`, `--config`, `--json` | Stop and remove container(s), keep files on disk. `--all` and `--target` cannot be combined. | `{ stopped: [...] }` |
 
 Output and error rules:
-- With `--json`, stdout is always one JSON line: `{ "ok": true, "command": "<name>", "data": ... }` or `{ "ok": false, "command": "<name>", "error": { "code", "message" } }`. Only `doctor` also includes `data: { checks }` on failure. Do not pass `--help` together with `--json` when parsing JSON.
+- With `--json`, stdout is always one JSON line. Success reports `{ "ok": true, ... }`; failure reports `{ "ok": false, ... }` with `error.code` and `error.message` explaining why, and some failures also attach details in `data`. Do not pass `--help` together with `--json` when parsing JSON.
 
 | `error.code` | Exit | Meaning and next step |
 | --- | --- | --- |
-| `USAGE` | 1 | Bad flags, missing `--target`, invalid `--port`, unknown target name, scenario not applicable to that target, worker already exists without `--reset`, worker busy in another command, or bad `stop` arguments. For an unknown target, `error.message` lists the valid `targets`. Fix the arguments or confirm target choice with the user. |
+| `USAGE` | 1 | Unrecognized flags or missing required flags; or, once config has loaded, invalid `--port` value, unknown target name (`error.message` lists valid targets), scenario not allowed on that target, existing worker without `--reset`, worker busy in another command, or bad `stop` flag combinations. Fix the arguments or confirm target choice with the user. |
 | `CONFIG` | 1 | Missing or invalid config or scenario file, unknown `scenario` id, duplicate scenario id, invalid seed path or mount, missing tarball/asset, unset `${VAR}` in `env`, or corrupt `state.json`. Fix the reported file or ask the user. Never loop-retry `prepare` on `CONFIG`. On corrupt `state.json` the CLI never deletes or moves the directory (even with `--reset`); report the path in `error.message` to the user. |
 | `ENVIRONMENT` | 2 | Container CLI missing, `dsh --version` unreadable, worker image missing or mismatched, `doctor` failed, or profile setup failed. Run `doctor --json` and `image build --json`. |
 | `START_FAILED` | 2 | Container exited before reporting a URL or timed out on HTTP. Read `web.log` beside `stateFile` for details. |

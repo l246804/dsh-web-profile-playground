@@ -22,7 +22,7 @@ CLI 命令列表、选项、JSON 信封、退出码、`data` 字段和配置字�
 | container | src/container.ts | `CONTAINER_LAYOUT`、`DEFAULT_CONTAINER_COMMAND`、把 `containerSpec` 转为 Docker 兼容规格并生成 `dockerRunArgs`、`runCommand`（基于 async `execa`，带 `timeout` 和 `killSignal: "SIGKILL"`，因此即使子进程捕获 `SIGTERM`，超时也总是返回 `ok: false`；另有 32 MiB 缓冲上限）。 | none |
 | image | src/image.ts | 查找宿主 `dsh` 可执行文件（`DSH_BIN`）、`dsh --version` 探测、镜像 tag 与 Docker 构建上下文、镜像存在性、版本和 pnpm 的检查（`imageProblems`）、镜像构建（`buildImage`）。 | container, errors, package-meta |
 | worker | src/worker.ts | `WorkerPaths`、`workerKey` 哈希、原子读写 `state.json`（`state.json` 错误会变成 `ConfigError`）、`listWorkerStates`、每个工作实例的 SQLite 锁、状态迁移和辅助函数（`startWorker`、`markRunning`、`markFailed`、`markStopped`）。 | container, errors |
-| prepare | src/prepare.ts | 在触碰容器或目录前先做运行计划校验（目标与场景的适用性、`mergeSeeds`、`resolveSeedEnv`、资源、包与挂载源是否存在、镜像检查）；文件预置（`seedWorkspace`，以及在 `seedProfile` 中写入 `profileHome`）、`seedProfile` 的一次性设置容器、启动与停止工作实例、就绪轮询、提取启动警告（`extractStartupWarnings`）、`archiveWorkerDir`。 | config, container, errors, image, scenario, seed, worker |
+| prepare | src/prepare.ts | 在停止或改动既有工作实例与目录前先做运行计划校验（目标与场景的适用性、`mergeSeeds`、`resolveSeedEnv`、资源、包与挂载源是否存在、镜像检查；镜像检查本身会运行 `--rm` 一次性探测容器）；文件预置（`seedWorkspace`，以及在 `seedProfile` 中写入 `profileHome`）、`seedProfile` 的一次性设置容器、启动与停止工作实例、就绪轮询、提取启动警告（`extractStartupWarnings`）、`archiveWorkerDir`。 | config, container, errors, image, scenario, seed, worker |
 | skill | src/skill.ts | 随包 `SKILL.md`（传入 `"zh"` 时为 `SKILL.zh.md`）的绝对路径，由 `skillFilePath()` 返回，供 `skill` 子命令打印。 | none |
 | package-meta | src/package-meta.ts | 读取 `src/` 或 `dist/` 旁的 `package.json`，取得 `PACKAGE_NAME`、`PACKAGE_VERSION`、`PACKAGE_DESCRIPTION`、`CLI_BIN_NAME` 和 `NODE_ENGINE_RANGE`（通过 `semver` 实现 `satisfiesNodeEngine`）。 | none |
 | errors | src/errors.ts | `PlaygroundError` 及带退出码的子类：`UsageError`（`USAGE`，1）、`ConfigError`（`CONFIG`，1）、`ScenarioError`（`CONFIG`，1）、`EnvironmentError`（`ENVIRONMENT`，2）、`StartFailedError`（`START_FAILED`，2）。 | none |
@@ -46,18 +46,18 @@ loadPlaygroundConfig (zod strict schema + seed path rules)
   -> markRunning (write state.json with `running` and `url`)
 ```
 
-如果 `startWorker` 之后的准备阶段失败，目录会留在磁盘上，状态为 `failed` 并带 `error` 消息，本次尝试中启动的工作实例容器会被移除。如果现有的 `state.json` 无法解析，`readWorkerState` 会在任何容器或目录改动之前（包括 `prepare --reset`）抛出 `ConfigError`；消息会提示用户先手动移走或删除 `<stateDir>/<key>`。工作实例锁被占用时会抛出 `UsageError`（`USAGE`，退出码 1），消息中指明目标与场景。`stop --all` 只考虑包含 `state.json` 的子目录（跳过 `archive/` 和无关目录）。
+如果 `startWorker` 之后的准备阶段失败，目录会留在磁盘上，状态为 `failed` 并带 `error` 消息，本次尝试中启动的工作实例容器会被移除。如果现有的 `state.json` 无法解析，`readWorkerState` 会在停止容器或改动既有工作实例目录之前抛出 `ConfigError`，不过此时计划校验与锁获取已经执行过，`stateDir` 和 `<key>.lock` 可能已经存在；报错消息会提示用户先手动移走或删除 `<stateDir>/<key>`。`prepare` 和 `stop` 都会先加载并校验配置与运行计划，再检查 `stop` 的 `--target` 与 `--all` 组合或 `--port` 取值范围。工作实例锁被占用时会抛出 `UsageError`（`USAGE`，退出码 1），消息中指明目标与场景。`stop --all` 只考虑包含 `state.json` 的子目录（跳过 `archive/` 和无关目录），遇到个别实例停止失败会继续处理剩余实例，最后抛出首个错误。
 
 - `profile.packages` 会拼接并去重。`profile.patch` 让每个 `id` 保留一行：与目标行同 `id` 的场景行会原地替换目标行；没有 `id` 的行（例如 `insert` 列表）按顺序追加。
 - 四个根目录共享同一 `{ files, assets }` 结构：`workspace`、`dshHome`（`$DSH_HOME`）、`home`（操作系统 `HOME`）和 `profileHome`（`$DSH_HOME/profiles/web`）。目标键会归一化（对 `/` 分隔的路径调用 `posix.normalize`），因此 `./a` 与 `a` 视为冲突。冲突路径（包括文件与目录前缀重叠）和禁止的文件会抛出 `ConfigError`。
 - 两侧的 `mounts` 合并；任何位置出现重复的 `target` 值，以及非顶层或保留的 `/dsh/...` 目标都会被拒绝。
-- `MergedSeed.profile.patch` 只保存用户的 patch 行。`patchLayersFor(userPatch)` 把用户行写入 `profileHome/cordis.patch.yml`，并把 `CORE_PATCH`（禁用 `hmr` 和 `client-hmr`，把 `workspace-controller.documentsDirectory` 设为 `/dsh/documents`）写入 `dshHome/cordis.patch.yml`，同时丢弃被用户覆盖的、`id` 相同的核心行。
+- `MergedSeed.profile.patch` 只保存用户的 patch 行。`patchLayersFor(userPatch)` 只计算并返回两层数组而不写文件：用户行留给 `profileHome/cordis.patch.yml`，`CORE_PATCH`（禁用 `hmr` 和 `client-hmr`，把 `workspace-controller.documentsDirectory` 设为 `/dsh/documents`）去掉用户已按 `id` 覆盖的行后留给 `dshHome/cordis.patch.yml`。实际写盘由 `seedProfile` 完成，仅当 profile 层数组非空时才创建 `profileHome/cordis.patch.yml`。
 
-`seedWorkspace` 把文件和资源复制到 `workspace`、`home` 和 `dshHome`。`seedProfile` 把每个 `profile.packages` 指定的 `.tgz` 安装包复制到 `<dshHome>/.playground-packages/`（命名为 `<basename>-<sha256-12>.tgz`，使相同的安装包去重，改过的安装包得到新路径），然后在工作实例镜像的一次性容器里运行 `dsh plugin --profile web install` 和 `dsh plugin --profile web add <container-path>`，该容器沿用工作实例的挂载和宿主的 UID/GID。设置容器还会收到解析后的 `seed.env` 和额外的 `mounts`（以便安装期间使用自定义软件源 registry 或证书），并会去掉 `--publish` 选项，因为它不提供 HTTP 端口。之后它写入两个 patch 层，并为 `profileHome` 写入文件和资源。
+`seedWorkspace` 把文件和资源复制到 `workspace`、`home` 和 `dshHome`。`seedProfile` 把每个 `profile.packages` 指定的 `.tgz` 安装包复制到 `<dshHome>/.playground-packages/`（命名为 `<basename>-<sha256-12>.tgz`，使相同的安装包去重，改过的安装包得到新路径），然后在工作实例镜像的一次性容器里运行 `dsh plugin --profile web install` 和 `dsh plugin --profile web add <container-path>`，该容器沿用工作实例的挂载和宿主的 UID/GID。设置容器还会收到解析后的 `seed.env` 和额外的 `mounts`（以便安装期间使用自定义软件源 registry 或证书），并会去掉 `--publish` 选项，因为它不提供 HTTP 端口。之后它写入 patch 层（profile 层为空时跳过）并为 `profileHome` 写入文件和资源。
 
 资源复制（`copyDereferenced`）会显式解析符号链接，而不依赖 `fs.cpSync` 的 `dereference`，因为 Node 24 不会解引用目录里嵌套的符号链接。`readonly: true` 只对复制后的工作实例文件把目录设为 `0555`、文件设为 `0444`，从不改动源文件。执行 `--reset` 时，`archiveWorkerDir` 把 `<stateDir>/<key>` 重命名为 `<stateDir>/archive/<key>-<timestamp>-<pid>/`（同一文件系统上的重命名是原子的）。只有跨设备的 `EXDEV` 错误才触发先复制再删除的回退路径，该路径在删除旧目录树前会恢复目录的写权限位。
 
-`resolveSeedEnv` 把 `seed.env` 中的每个 `${VAR}`（`[A-Za-z_][A-Za-z0-9_]*`）替换为宿主环境变量的值（只查自有属性）；缺失变量会抛出 `ConfigError`。核心容器变量（`DSH_HOME`、`HOME`、`XDG_RUNTIME_DIR`、`TMPDIR`、`DSH_PORT`、`DSH_HOST`）在 `extraEnv` 之后设置，不能被 `seed.env` 覆盖。
+`resolveSeedEnv` 把 `seed.env` 中的每个 `${VAR}`（`[A-Za-z_][A-Za-z0-9_]*`）替换为宿主环境变量的值（只查自有属性）；缺失变量会抛出 `ConfigError`。保留的容器变量名（`DSH_HOME`、`HOME`、`XDG_RUNTIME_DIR`、`TMPDIR`、`DSH_PORT`、`DSH_HOST`）总会从 `extraEnv` 中静默滤除而不报错，由演练场自己设定。其中 `DSH_HOST` 仅在 `host` 网络模式下设为 `127.0.0.1`。
 
 ## 工作实例磁盘布局
 

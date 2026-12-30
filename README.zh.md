@@ -119,11 +119,11 @@ export default defineScenario({
     },
   ],
   rubric: "当默认工作区中出现 README.md 时判定通过。",
-  targets: ["clean"],
+  targets: ["local"],
 });
 ```
 
-场景里的 `targets` 字段用来限定这个场景允许跑在哪些目标上。这里写 `["clean"]` 表示只允许在 `clean` 目标上运行，省略 `targets` 则允许所有目标。
+场景里的 `targets` 字段用来限定这个场景允许跑在哪些目标上。这里写 `["local"]` 表示只允许在 `local` 目标上运行，因为 `README.md` 预置在 `local` 里。省略 `targets` 则允许所有目标。
 
 ### 2. 手动预览
 
@@ -180,10 +180,10 @@ cd playground && pnpm exec dsh-playground stop --all
 场景已经定义好步骤和评分标准时，让智能体按技能跑场景即可。你也可以先手动启动实例：
 
 ```sh
-pnpm exec dsh-playground prepare --target clean --scenario hello --config playground/playground.config.ts --json
+pnpm exec dsh-playground prepare --target local --scenario hello --config playground/playground.config.ts --json
 ```
 
-智能体会读取返回的 `data.scenarioFile` 里的 `steps` 和 `rubric` 逐步执行。`rubric` 只由验证者掌握，不会发给被测会话。收集完页面截图和会话证据后，智能体逐项给出 `pass`、`fail` 或 `unverified` 结论，并在最后停止实例。
+智能体会读取返回的 `data.scenarioFile` 里的 `steps` 和 `rubric` 逐步执行。`rubric` 只由验证者掌握，不会发给被测会话。收集完页面截图和会话证据后，智能体逐项给出通过、失败或证据不足三种判定结论，并在最后停止实例。
 
 > [!TIP]
 > 如果场景或目标涉及模型对话，宿主机需要先备好模型密钥，例如执行 `export DEEPSEEK_API_KEY=...`，或在 `playground/.env` 中填写。
@@ -230,10 +230,10 @@ npx skills add l246804/dsh-web-profile-playground --skill dsh-web-profile-playgr
 
 ### 路径与查找规则
 
-- 默认在当前终端目录查找 `playground.config.{ts,mts,js,mjs,cjs}`，**不会向上查找父目录**。配置文件不在当前目录时，在子命令后传 `--config <路径>`。
+- 默认只在当前终端目录查找名为 `playground.config` 的配置模块，支持常见脚本与数据格式，**不会向上查找父目录**。配置文件不在当前目录时，在子命令后传 `--config <路径>`。
 - 配置文件旁边的 `.env` 会自动读入宿主环境，不会覆盖已经存在的环境变量。
 - 配置里的 `runtime.stateDir`、`scenarios` 匹配规则、`profile.packages`、`assets` 源路径和 `mounts.source` 等相对路径，都相对于**配置文件所在目录**解析。
-- 所有配置对象都使用严格字段校验，拼错的字段会在启动容器前直接报 `CONFIG` 错误并指出具体字段路径。
+- 顶层配置、目标、场景以及路径和挂载对象使用严格字段校验，拼错的字段会在启动前报 `CONFIG` 错误并指出具体字段路径；`profile.patch` 行用于覆盖加载器配置，允许携带 `config` 之外的自定义覆盖字段并原样透传。
 
 ### 顶层字段
 
@@ -272,11 +272,11 @@ npx skills add l246804/dsh-web-profile-playground --skill dsh-web-profile-playgr
 | `mounts` | `{ source, target, readonly? }[]` | 额外目录挂载，`readonly` 默认为 `true`。 |
 
 以下约束都会在启动容器之前校验：
-- `files` 的键是相对路径、值是 UTF-8 文本内容；`assets` 的键是相对目标路径、值是源路径字符串或 `{ source, readonly }` 对象，源路径相对于配置文件目录。其中 `readonly` 默认 `false`，只作用于复制进实例的文件。符号链接会被解引用并复制为真实内容。
+- `files` 的键是相对路径、值是 UTF-8 文本内容；`assets` 的键是相对目标路径、值是源路径字符串或 `{ source, readonly }` 对象，源路径相对于配置文件目录且不能为绝对路径。其中 `readonly` 默认 `false`，只作用于复制进实例的文件。符号链接会被解引用并复制为真实内容。
 - 目标路径不能越出所属根目录，也不能出现文件与目录路径互相嵌套的情况。同一侧内部或目标与场景之间的文件路径重复、归一化后相同或互相重叠都会报错。
 - `dshHome` 和 `profileHome` 下禁止直接写入 `cordis.patch.yml`，请改用 `profile.patch`；`profileHome` 下禁止直接写入 `package.json`，请改用 `profile.packages`。
-- `mounts.target` 必须是 `/dsh` 下新建的顶级目录名，如 `/dsh/team-skills`。不能包含子路径、`.`、`..`、`:` 或 `\`，也不能与 `/dsh/documents`、`/dsh/dsh-home`、`/dsh/home`、`/dsh/tmp`、`/dsh/runtime` 这几个内置挂载目录重名。`mounts.source` 必须是已存在的相对路径，且不能指向配置文件所在目录本身或根目录 `/`。
-- `env` 不能覆盖 `DSH_HOME`、`HOME`、`XDG_RUNTIME_DIR`、`TMPDIR`、`DSH_PORT`、`DSH_HOST` 这几个由演练场管理的核心环境变量。
+- `mounts.target` 必须是 `/dsh` 下新建的顶级目录名，如 `/dsh/team-skills`。不能包含子路径、`.`、`..`、`:` 或 `\`，也不能与 `/dsh/documents`、`/dsh/dsh-home`、`/dsh/home`、`/dsh/tmp`、`/dsh/runtime` 这几个内置挂载目录重名。`mounts.source` 和 `assets` 源路径必须是已存在的相对路径，不能是绝对路径，也不能指向根目录 `/` 或配置文件所在目录本身。
+- `DSH_HOME`、`HOME`、`XDG_RUNTIME_DIR`、`TMPDIR`、`DSH_PORT` 以及 `host` 网络模式下的 `DSH_HOST` 由演练场统一管理并强制生效。若 `env` 里写了这些同名变量，演练场会静默忽略它们而使用自身设定的值，不会报错。
 
 <a id="merge-rules"></a>
 ### 合并规则
@@ -300,29 +300,29 @@ npx skills add l246804/dsh-web-profile-playground --skill dsh-web-profile-playgr
 
 ### 通用规则
 
-- **带 `--json` 时**：标准输出只输出一行 JSON，参数错误也不例外。成功时退出码为 0，输出 `{ "ok": true, "command": "<name>", "data": ... }`；失败时输出 `{ "ok": false, "command": "<name>", "error": { "code", "message" } }`，只有 `doctor` 失败时会额外带上 `data: { checks }`。
+- **带 `--json` 时**：标准输出只输出一行 JSON，参数错误也不例外。成功时退出码为 0，输出 `{ "ok": true, "command": "<name>", "data": ... }`；失败时输出 `{ "ok": false, "command": "<name>", "error": { "code", "message" } }`。处理失败响应时优先读取 `error.code` 和 `error.message` 了解原因，若响应里带有 `data` 则其中包含补充详情。
 - **不带 `--json` 时**：标准输出打印可读文本，错误信息写到标准错误输出。
-- **帮助与版本**：`--help` 和 `--version` 输出纯文本并以退出码 0 结束，即使 `--help` 和 `--json` 一起传也只输出纯文本。不带子命令运行会打印帮助并退出码 1，此时若传了 `--json`，标准输出会输出一行 `USAGE` JSON。
-- **参数位置**：`--config` 是子命令参数，必须放在子命令后面。除 `skill` 外所有子命令都接受 `--config` 和 `--json`。
+- **帮助与版本**：`--help` 和 `--version` 输出纯文本并以退出码 0 结束。不带子命令运行会打印帮助并退出码 1，命令解析器识别为缺子命令时若带 `--json` 会在标准输出给出 `USAGE` JSON。
+- **参数位置**：`--config` 是子命令参数，必须放在子命令后面，只有 `skill` 不接受它。参数语法与必填项在加载配置前检查，端口取值和 `stop` 互斥参数等业务参数在加载配置后检查。
 
 ### 子命令
 
 | 命令 | 必填参数 | 可选参数 | 作用 | `data` 内容 |
 | --- | --- | --- | --- | --- |
-| `doctor` | 无 | `--config` | 检查 Node 版本、容器命令行工具、宿主 `dsh --version` 以及镜像标签、镜像内版本和 pnpm。没有配置文件也能运行，此时默认使用 `["docker"]`。检查项名称依次为 `node`、`containerCommand`、`dsh` 和 `image`。 | `{ checks: [{ name, ok, detail }] }` |
+| `doctor` | 无 | `--config` | 检查 Node 版本、容器命令行工具、宿主 `dsh --version` 以及镜像状态。没有配置文件也能运行，此时默认使用 `["docker"]`。当容器命令与 `dsh` 版本均读取成功时才会追加 `image` 检查项。 | `{ checks: [{ name, ok, detail }] }` |
 | `image build` | 无 | `--config` | 按宿主 DSH 版本与机器架构构建镜像 `dsh-playground:<版本>-<架构>`。没有配置文件也能运行。 | `{ image }` |
 | `skill` | 无 | `--zh`、`--json` | 打印随包验证技能的路径，默认打印英文 `SKILL.md`，加 `--zh` 打印 `SKILL.zh.md`。不需要配置文件也不会启动 Docker，不带 `--json` 时只输出纯路径文本。 | `{ path }` |
 | `list` | 无 | `--config` | 列出匹配到的场景和 `stateDir` 下已记录的工作实例，不返回配置文件里的目标列表。 | `{ scenarios: [{ id, file, targets }], workers: [...] }` |
 | `prepare` | `--target <名称>` | `--scenario <id>`、`--reset`、`--port <1-65535>`、`--config` | 先校验种子配置，再启动实例并最长等待 120 秒直到网址可访问。省略 `--scenario` 用于手动预览或临时界面验证，已存在的实例需加 `--reset` 重建。 | 见下方 `prepare` 返回字段 |
-| `stop` | `--target <名称>` 或 `--all` | `--scenario <id>`、`--config` | 停止并移除容器、标记为 `stopped` 并保留全部文件。不带 `--scenario` 时只停该目标的无场景实例，`--all` 停这份配置下的所有实例。重复停止不会报错。 | `{ stopped: [...] }` |
+| `stop` | `--target <名称>` 或 `--all` | `--scenario <id>`、`--config` | 停止并移除容器、标记为 `stopped` 并保留文件。不带 `--scenario` 时只停该目标的无场景实例；`--all` 会尝试停止这份配置下所有实例，遇到个别失败会继续处理其余实例，最后以首个错误退出。重复停止不会报错。 | `{ stopped: [...] }` |
 
-`list` 和 `stop` 返回的工作实例对象包含 `version`、`key`、`target`、`scenario`、`status`、`containerName`、有值时的 `url` 与 `error`、`createdAt`、`updatedAt`，以及 `paths` 对象。`status` 可取 `preparing`、`running`、`stopped` 或 `failed`；`paths` 里是对应的宿主目录路径，包括 `root`、`stateFile`、`logFile`、`home`、`dshHome`、`profileHome`、`documents`、`workspace`、`tmp`、`runtime`。
+`list` 的 `workers` 每项在工作实例状态字段之外附带 `paths` 对象，里面是对应的宿主路径 `root`、`stateFile`、`logFile`、`home`、`dshHome`、`profileHome`、`documents`、`workspace`、`tmp` 和 `runtime`。`stop` 返回的 `stopped` 每项只包含状态字段：`version`、`key`、`target`、`scenario`、`status`（`preparing`、`running`、`stopped` 或 `failed`）、`containerName`、有值时的 `url` 与 `error`、`createdAt`、`updatedAt`。
 
 ### 错误码
 
 | `error.code` | 退出码 | 常见原因 |
 | --- | --- | --- |
-| `USAGE` | 1 | 未知子命令或参数、缺少必填参数、`--port` 非法、目标名称不存在，此时报错信息会列出所有可用目标；场景不适用于该目标、未加 `--reset` 重建已存在实例、实例被其他进程锁定、同时传了 `--target` 和 `--all`，或 `stop` 指定的实例不存在。 |
+| `USAGE` | 1 | 未知子命令或参数、缺少必填参数；配置加载成功后发现的非法 `--port` 值、目标名称不存在（报错信息会列出所有可用目标）、场景不适用于该目标、未加 `--reset` 重建已存在实例、实例被其他进程锁定、同时传了 `--target` 和 `--all`，或 `stop` 指定的实例不存在。 |
 | `CONFIG` | 1 | 配置文件缺失或校验失败；场景文件缺少默认导出、校验失败、`id` 不存在或重复、`targets` 写了未知目标；路径越界、路径重叠、写入保留文件、挂载冲突；插件包、素材或挂载源路径不存在；`env` 引用了未设置的 `${VAR}`；`state.json` 损坏。 |
 | `ENVIRONMENT` | 2 | 容器命令不可运行、读不到 `dsh --version`、镜像缺失或不匹配、`doctor` 检查未通过、初始化容器失败，或 `stop` 无法停止容器等系统级错误。 |
 | `START_FAILED` | 2 | 容器在输出网址前退出，或网址在超时时间内没有响应 HTTP。 |

@@ -30,7 +30,7 @@ description: 运行隔离的 DeepSeek Harness web profile 工作实例并在 DSH
 ## 工作流程
 
 1. **检查目标与环境。** 找到配置文件（由用户提供，或当前目录下的 `playground.config.*`），确认你要用的目标名称在其中的 `targets` 里。运行 `dsh-playground doctor --json`（需要时加上 `--config <path>`）。如果 `doctor` 只在 `image` 项上失败（工作实例镜像缺失或版本不匹配），运行 `dsh-playground image build --json` 构建镜像，然后再次运行 `doctor --json`。
-   完成条件：目标名称在 `targets` 中存在，且 `doctor` 退出码为 0 并返回 `ok: true`，`data.checks` 中每一项都为 `ok: true`。如果 `doctor` 仍未通过，把 `data.checks` 中失败项报告给用户，不要继续启动工作实例。
+   完成条件：目标名称在 `targets` 中存在，且 `doctor` 退出码为 0 并返回 `ok: true`，`data.checks` 中每一项都为 `ok: true`。如果 `doctor` 失败，把 `error.message` 报告给用户，并在响应包含 `data` 时一并报告 `data.checks` 里失败的项，不要继续启动工作实例。
 
 2. **启动工作实例。** 按所选模式运行 `prepare`：
    - 场景运行：`dsh-playground prepare --target <name> --scenario <id> --json`
@@ -54,7 +54,7 @@ description: 运行隔离的 DeepSeek Harness web profile 工作实例并在 DSH
 
 ## 命令行参考
 
-当配置文件不在当前工作目录时，在子命令后传入 `--config <path>`，例如 `dsh-playground list --config playground/playground.config.ts`。不传 `--config` 时，CLI 只在当前工作目录查找 `playground.config.{ts,mts,js,mjs,cjs}`，不会向父目录查找。配置里的相对路径（例如 `stateDir`、`scenarios`、`profile.packages` 和挂载源路径）都相对于配置文件所在目录解析。
+当配置文件不在当前工作目录时，在子命令后传入 `--config <path>`，例如 `dsh-playground list --config playground/playground.config.ts`。不传 `--config` 时，CLI 只在当前工作目录查找名为 `playground.config` 的配置模块（支持加载器识别的脚本或数据格式），不会向父目录查找。配置里的相对路径（例如 `stateDir`、`scenarios`、`profile.packages` 和挂载源路径）都相对于配置文件所在目录解析。
 
 用 `dsh-playground list --json` 查看场景定义和已记录的工作实例，不要用它枚举配置里的目标。它返回的 `data` 包含：
 - `scenarios` 是 `[{ id, file, targets }]` 数组，其中 `targets` 是该场景允许的目标名称列表（为 `null` 表示配置里的所有目标都可以跑这个场景）。
@@ -70,11 +70,11 @@ description: 运行隔离的 DeepSeek Harness web profile 工作实例并在 DSH
 | `dsh-playground stop` | `--target <name>` 或 `--all` | `--scenario <id>`、`--config`、`--json` | 停止并移除容器，磁盘文件保留。`--all` 和 `--target` 不能同时传。 | `{ stopped: [...] }` |
 
 输出与错误规则：
-- 带上 `--json` 时，标准输出始终是一行 JSON：`{ "ok": true, "command": "<name>", "data": ... }` 或 `{ "ok": false, "command": "<name>", "error": { "code", "message" } }`。只有 `doctor` 在失败时还会额外包含 `data: { checks }`。解析 JSON 时不要把 `--help` 和 `--json` 一起传。
+- 带上 `--json` 时，标准输出始终是一行 JSON。成功返回 `{ "ok": true, ... }`；失败返回 `{ "ok": false, ... }` 并附带说明原因的 `error.code` 和 `error.message`，部分失败还会在 `data` 中附带详情。解析 JSON 时不要把 `--help` 和 `--json` 一起传。
 
 | `error.code` | 退出码 | 含义与处理方法 |
 | --- | --- | --- |
-| `USAGE` | 1 | 参数错误、缺少 `--target`、`--port` 非法、目标名称不存在、该目标不能跑此场景、实例已存在但没加 `--reset`、实例正被其他命令占用，或 `stop` 参数不对。目标名称不存在时，`error.message` 里会列出所有合法的 `targets`。修正参数或与用户确认目标选择。 |
+| `USAGE` | 1 | 参数名不合法或缺少必填参数；或者在配置加载完成后发现 `--port` 取值非法、目标名称不存在（`error.message` 会列出合法目标）、该目标不能跑此场景、实例已存在但没加 `--reset`、实例正被其他命令占用，或 `stop` 参数组合冲突。修正参数或与用户确认目标选择。 |
 | `CONFIG` | 1 | 配置或场景文件缺失/不合法、`scenario` id 不存在、场景 id 重复、种子路径或挂载非法、缺少插件包或素材、`${VAR}` 在 `env` 中未设置，或 `state.json` 损坏。不要循环重试 `prepare` 来处理 `CONFIG` 错误。按提示修复对应文件或询问用户。对于损坏的 `state.json`，CLI 绝不删除或移动该目录（即使加了 `--reset`），请把 `error.message` 中给出的路径报告给用户。 |
 | `ENVIRONMENT` | 2 | 缺少容器命令行工具、读不到 `dsh --version`、工作实例镜像缺失或版本不匹配、`doctor` 未通过，或环境初始化失败。运行 `doctor --json` 和 `image build --json` 排查。 |
 | `START_FAILED` | 2 | 容器在报告 URL 前退出，或等待 HTTP 超时。查看 `web.log`（与 `stateFile` 同一目录）排查详情。 |

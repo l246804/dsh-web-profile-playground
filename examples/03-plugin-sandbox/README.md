@@ -4,37 +4,33 @@
 
 This example packs your own plugin into a tarball and preinstalls it into a target through `profile.packages`. It also shows how to install a plugin from the running Web page.
 
-Common prerequisites, the `dsh-playground` command alternative, and the full workflow for browser operations and evidence collection are in the [Examples overview](../README.md) and the [verification skill](../../skills/dsh-web-profile-playground/SKILL.md).
+Shared prerequisites, CLI entry points and the workflow for browser operations and evidence collection are in the [Examples overview](../README.md) and the [verification skill](../../skills/dsh-web-profile-playground/SKILL.md).
 
 ## Files
 
-- `plugin/`: a minimal real DSH bundle plugin. Its `package.json` declares `dsh.manifestVersion` and `dsh.bundle.patch`. `cordis.patch.yml` uses `insert` to add a `dsh-playground-hello` row. `index.js` is a minimal Cordis plugin.
-- `scripts/pack-plugin.mjs`: uses `pnpm pack` (or the command named by `PLAYGROUND_PACK_COMMAND`, such as `npm`) to pack `plugin/` into `vendor/dsh-playground-hello-0.1.0.tgz`, with `--pack-destination` writing to `vendor/`.
-- `playground.config.ts`: the `baseline: {}` target and `withPlugin`, which preinstalls the tarball above through `profile.packages`.
-- `scenarios/plugin-installed.ts`: sets `targets: ["withPlugin"]`. It checks that the plugin manager page lists `dsh-playground-hello` as installed and enabled.
+- `plugin/`: a minimal DSH bundle plugin. Its `package.json` declares `dsh.manifestVersion` and `dsh.bundle.patch`. `cordis.patch.yml` uses `insert` to add a `dsh-playground-hello` row. `index.js` is a minimal Cordis plugin.
+- `scripts/pack-plugin.mjs`: packs `plugin/` into `vendor/` using `pnpm pack` or the command named by `PLAYGROUND_PACK_COMMAND`. The produced tarball name matches the plugin package name and version in `plugin/package.json` and is referenced by `playground.config.ts`.
+- `playground.config.ts`: defines `baseline` (empty) and `withPlugin`, which preinstalls the tarball produced by `pack-plugin.mjs` through `profile.packages`.
+- `scenarios/plugin-installed.ts`: restricts `targets` to `withPlugin` and checks that the plugin manager page lists `dsh-playground-hello` as installed and enabled.
 
 ## Pack first, then prepare
 
-`profile.packages` accepts only `.tgz` files that already exist. Pack in this directory first, then prepare and verify by the [verification skill](../../skills/dsh-web-profile-playground/SKILL.md):
+`profile.packages` requires plugin tarballs that already exist. Pack the plugin in this directory first, then follow the [verification skill](../../skills/dsh-web-profile-playground/SKILL.md) to prepare and verify the `plugin-installed` scenario on `withPlugin`, using the CLI entry point described in the [Examples overview](../README.md):
 
 ```sh
 node scripts/pack-plugin.mjs
-dsh-playground prepare --target withPlugin --scenario plugin-installed --json
-# Stop after verification:
-dsh-playground stop --target withPlugin --scenario plugin-installed
+dsh-playground prepare --target withPlugin --scenario plugin-installed
 ```
 
-To compare with the `baseline` target without the plugin, use `prepare --target baseline` as a manual preview. The `plugin-installed` scenario allows only the `withPlugin` target.
-
-`vendor/*.tgz` and `.dsh-playground/` are ignored by this directory's `.gitignore`.
+To compare with the `baseline` target without the plugin, run `prepare --target baseline` without `--scenario` as a manual preview. Stop workers with `stop` when finished. Generated `vendor/*.tgz` files and `.dsh-playground/` are listed in this directory's `.gitignore`.
 
 ## Install a plugin from the running page
 
-The image installs `pnpm` with `npm install -g` and `git` with `apt-get`. The container's `DSH_HOME`, home directory and `/dsh/tmp` are writable mounts, so installing a local package in the Web plugin manager page on a running worker needs no restart:
+The worker image includes `pnpm` and `git`, and the container's `$DSH_HOME`, home directory and `/dsh/tmp` are writable mounts, so installing a local tarball in the Web plugin manager page on a running worker needs no restart:
 
-1. Start an empty worker: `dsh-playground prepare --target baseline --json`. Note `data.url` and `data.dshHome`.
-2. Copy `vendor/dsh-playground-hello-0.1.0.tgz` into the host `data.dshHome` directory. It corresponds to `$DSH_HOME` in the container.
-3. Open the plugin manager page at `data.url`, choose to install from a local package, and enter the container path `$DSH_HOME/dsh-playground-hello-0.1.0.tgz`.
-4. Uninstall from the same page.
+1. Start the `baseline` target without `--scenario` and get its URL and `dshHome` host path from the CLI output.
+2. Copy the packed plugin `.tgz` from `vendor/` into that host `dshHome` directory. Inside the container it appears under `$DSH_HOME`.
+3. Open the plugin manager page at the worker URL, choose to install from a local package, and enter the tarball's path under `$DSH_HOME` in the container.
+4. Uninstall it again on the same page to compare before and after.
 
-You can also mount one directory read-only with `mounts`, for example `{ source: "./vendor", target: "/dsh/plugins" }`, and then enter `/dsh/plugins/dsh-playground-hello-0.1.0.tgz` on the page. Do not put the package in the container's `/tmp`: it is a tmpfs and is lost when the container restarts. Note that `prepare --reset` archives the whole old worker directory, and the new worker's `dshHome` is created again, so you need to copy the file again.
+You can also mount `vendor/` read-only into a fresh top-level directory with `mounts` and install from that mount path instead. Avoid putting packages in the container's `/tmp`, which is an in-memory filesystem and does not survive container restarts. Note that rebuilding a worker with `--reset` recreates its `dshHome` from scratch, so any package you copied manually into the old directory must be copied again into the new one.

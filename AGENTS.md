@@ -1,51 +1,58 @@
 # AGENTS.md
 
-## 常用命令
+<p>English · <a href="./AGENTS.zh.md">中文</a></p>
 
-本仓库使用 Vite+（`vp`）。拉取代码后先运行 `vp install`，改完代码在提交前运行 `pnpm run ci` 跑完整检查链（构建、检查、类型检查和测试）。`bumpp` 发版前也会通过 `preversion` 自动执行同一套检查。
+## Commands
 
-## 术语、决策与模块边界
+This repository uses Vite+ (`vp`). Run `vp install` after pulling, and run `pnpm run ci` (build, lint/format checks, typecheck and tests) before committing code changes. `bumpp` also runs this check chain automatically via `preversion` before a release.
 
-- 术语以 [GLOSSARY.md](GLOSSARY.md) 为准。查阅已记录的设计决策请按 [docs/agents/domain.md](docs/agents/domain.md) 指引进行；新增了影响面较大的取舍时，考虑在 [docs/adr/](docs/adr/) 中补充 ADR。
-- 模块划分与依赖关系统一记录在 [docs/architecture.md](docs/architecture.md)。改动模块边界时，先读这份文档，并同步更新它的模块表及中文版 [docs/architecture.zh.md](docs/architecture.zh.md)。
+## Terms, decisions and module boundaries
+
+- Follow [GLOSSARY.md](GLOSSARY.md) for canonical terms. Follow the [domain guide](docs/agents/domain.md) for recorded decisions, and add an ADR under [docs/adr/](docs/adr/) when a new trade-off warrants a record.
+- Module boundaries and dependencies are maintained in [docs/architecture.md](docs/architecture.md). Before changing a module boundary, read it and update the module tables in both its English and Chinese versions.
 
 <a id="sync-docs-with-code"></a>
-## 改动源码时同步文档与技能
+## Sync docs when `src/` changes
 
-修改 `src/` 中的行为、参数、输出格式或校验规则时，必须在同一次改动里同步更新受影响的文档和随包技能。先顺着代码和调用关系确认影响面，不要只改最容易看到的一处。
+When you change behavior, flags, JSON output or validation rules in `src/`, update every affected doc and bundled skill in the same change. Trace callers in the code to find the impact instead of editing only the first place you notice.
 
-按改动影响的职责范围核对：
+Check by the responsibility that changed:
 
-| 改动类型 | 需要同步核对的内容 |
+| What changed | Documents and skills to review and sync |
 | --- | --- |
-| 命令行行为、命令参数、`--json` 输出结构、错误码或退出码 | 两份根 README 中的命令行契约和快速开始命令；两份随包技能中的工作流程步骤和命令行参考；示例 README 里对应的命令示例；架构文档中命令行相关模块的说明 |
-| 配置项、场景定义、种子配置字段、默认值、校验规则或合并规则 | 两份根 README 的配置章节；两份随包技能里关于选择目标与场景、确认前置条件的说明和配置类错误说明；示例目录下的配置文件与场景文件，以及受影响的示例 README |
-| 工作实例的生命周期、状态文件字段、`prepare` 返回值、`stop` 的停止范围、归档、挂载或网络行为 | 两份根 README 的概览、快速开始、`prepare` 返回字段及 `list`/`stop` 说明；两份随包技能的工作流步骤、返回字段表和会话证据路径说明；架构文档中的运行时与目录布局说明 |
-| 工作实例镜像、版本对齐规则、`doctor` 环境检查或 `Dockerfile` | 两份根 README 的环境要求、容器与网络章节和对应命令说明；两份随包技能的环境检查步骤；涉及本地开发镜像构建时同步两份贡献指南 |
-| 技能文件本身的内容、工作流规则，或查找技能文件路径的逻辑 | 中英文两份技能必须一起改；两份根 README 的验证技能章节；架构文档中技能模块的说明；若技能文件名或语言选项变了，同步更新相关测试 |
-| 包版本要求（Node、DSH、pnpm）、包名、命令名或发布打包范围 | 两份根 README 的徽标与环境要求说明；两份贡献指南里的环境搭建与发布步骤；涉及基础镜像 pnpm 版本时同步 Dockerfile |
+| CLI commands, flags, `--json` output shape, `error.code` values or exit codes | Both root READMEs (CLI contract and quick-start commands); both bundled skills (workflow steps and CLI reference); command examples in the examples READMEs; the CLI row in `docs/architecture.md` and `.zh.md` |
+| Config, scenario or seed fields, defaults, validation or merge rules | Both root READMEs (Configuration chapter); both bundled skills (mode selection, target/scenario preconditions and config error notes); config and scenario files under `examples/` plus any affected example READMEs |
+| Worker lifecycle, `state.json` fields, `prepare` return fields, `stop` scope, archives, mounts or network behavior | Both root READMEs (Overview, Quick start, `prepare` fields and `list`/`stop` notes); both bundled skills (workflow steps, `prepare` field table and session evidence paths); runtime and layout sections in `docs/architecture.md` and `.zh.md` |
+| Worker image, version pinning, `doctor` checks or `Dockerfile` | Both root READMEs (Requirements, Containers and network, and the related command rows); both bundled skills (environment check step); both `CONTRIBUTING` files if local development image setup changes |
+| Skill instructions, workflow rules, or skill path lookup logic | Both `SKILL.md` and `SKILL.zh.md` together; the Verification skill chapter in both root READMEs; the skill row in `docs/architecture.md` and `.zh.md`; related tests if skill filenames or language options change |
+| Version requirements (Node, DSH, pnpm), package name, binary name or published `files` | Badges and Requirements in both root READMEs; Setup in both `CONTRIBUTING` files; `Dockerfile` if the base-image pnpm version changes |
 
-执行两项兜底检查：
-1. 凡是有参数名、字段名、错误码或文件路径被改名或删除，在仓库内全局搜索旧名字，清理所有文档、技能、注释和测试里的残留。
-2. 改过 README 或技能里的命令示例和脚本后，实际运行验证它们能用，不要只凭阅读确认。
+Two final checks for any such change:
+
+1. If a flag, field, error code or path was renamed or removed, grep the repository for the old name and clean up docs, skills, comments and tests.
+2. After editing command examples or scripts in READMEs or skills, run them to confirm they still work.
 
 <a id="doc-ownership-and-i18n"></a>
-## 文档归属与本地化规则
+## Documentation ownership and localization
 
-每类信息只在一个地方维护，其他文档链接过去而不是重复抄写：
+Each fact has one canonical home; link to it instead of restating it:
 
-- 用户面向的命令行契约和配置说明：根目录 `README.md` 与 `README.zh.md`。
-- 教智能体驱动工作实例的操作流程：随包技能 `skills/` 下的中英文技能文件。技能必须自成一体，不得让智能体去查 `README.md` 或 `GLOSSARY.md` 才能干活，也不要写入其他项目的专有概念。
-- 贡献流程与提交检查规则：`CONTRIBUTING.md` 与 `CONTRIBUTING.zh.md`。
-- 内部模块边界和运行机制：`docs/architecture.md` 与 `docs/architecture.zh.md`。
-- 示例文档：示例总览写共用前提与命令入口，各示例子目录只写该示例特有的内容。
+- User-facing CLI contract and configuration reference: root `README.md` and `README.zh.md`.
+- Agent workflow for driving workers: bundled skills `SKILL.md` and `SKILL.zh.md` under `skills/`. Skills must be self-contained: never send the agent to `README.md` or `GLOSSARY.md` for rules, and never mention other projects' commands or concepts.
+- Contributor workflow, checks and PR rules: `CONTRIBUTING.md` and `CONTRIBUTING.zh.md`, which link here for sync, localization and commit rules rather than duplicating them.
+- Module boundaries and internal runtime mechanics: `docs/architecture.md` and `docs/architecture.zh.md`.
+- Maintainer instructions and the domain guide are maintained by the same document pair rules.
+- Examples: the examples index covers shared prerequisites and CLI entry points; each example README covers only that example's own config, files and scripts. Example READMEs must not repeat CLI output schemas or error tables.
 
-本地化与写作约定：
+Localization and writing rules:
 
-- 正文按语言分开：英文写在 `.md`，中文译文放在同目录的 `.zh.md`，文件开头保留 `English · 中文` 切换链接。不要把中文段落混进英文文档，或在中文文档里留下未翻译的英文段落；代码标识符、参数、路径和错误码保留英文并加反引号。链接文字用简短说明而不是直接贴路径，尽量少用括号补充说明。
-- 中英配对文件保持结构对应：标题层级一致，根 README 的显式 `<a id="...">` 保持一致；中英文两份技能还要做到行数相同、逐行对齐、行内反引号代码片段顺序一致、代码块内容完全相同。中文文件里的链接在有 `.zh.md` 版本时优先指向中文版。
-- ADR 的历史结论保持原意，修改某份 ADR 时同步它的中文版。
+- Translated prose docs live as pairs: English in `.md` and Chinese in `.zh.md` beside it, with an `English · 中文` switcher near the top. Documents that are inherently bilingual reference tables, such as `GLOSSARY.md`, live in one file in both languages. Never mix Chinese prose into English docs or leave untranslated English prose in Chinese docs. Code identifiers, flags, paths and error codes stay in backticks.
+- Use plain positive rules rather than long lists of exceptions and parenthetical asides. Keep link text short and descriptive rather than raw paths. Links in `.zh.md` files point to the `.zh.md` counterpart whenever one exists, and to `.md` otherwise (except the language switcher line itself).
+- Keep paired files structurally aligned: matching headings and identical `<a id="...">` ids across the pair. `SKILL.md` and `SKILL.zh.md` must also have identical line counts, line-by-line alignment, inline backtick sequences and character-identical code blocks.
+- Prefer general behavior rules over volatile details like exhaustive error-code-to-flag lists or parser suffix lists. Point readers to CLI `--help` and error messages for exact enumeration when it is not a stable contract.
+- Keep historical decisions in ADRs faithful in both `.md` and `.zh.md` when updating them.
 
-## 提交规范
+<a id="commits"></a>
+## Commits
 
-提交信息遵循 Conventional Commits：`type(scope): subject`。发版说明由 `changelogithub` 根据提交信息自动生成。
+Use Conventional Commits: `type(scope): subject`. Release notes are generated by `changelogithub` from commit messages.

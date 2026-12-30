@@ -4,37 +4,33 @@
 
 演示把自己的插件打包成 `.tgz` 安装包，通过 `profile.packages` 预装进目标，或者在运行中的 Web 页面里安装插件。
 
-通用前置条件、`dsh-playground` 命令的替代写法以及开浏览器操作与取证的完整流程见[示例总览](../README.zh.md)和[验证技能](../../skills/dsh-web-profile-playground/SKILL.zh.md)（英文版 [SKILL.md](../../skills/dsh-web-profile-playground/SKILL.md)）。
+共用前提、命令入口以及页面操作与取证的流程见[示例总览](../README.zh.md)和随包[验证技能](../../skills/dsh-web-profile-playground/SKILL.zh.md)。
 
 ## 文件
 
-- `plugin/`：一个极简的真实 DSH 组合包（bundle）插件。`package.json` 声明 `dsh.manifestVersion` 和 `dsh.bundle.patch`，`cordis.patch.yml` 用 `insert` 加一行 `dsh-playground-hello`，`index.js` 是最小 Cordis 插件。
-- `scripts/pack-plugin.mjs`：用 `pnpm pack`（或 `PLAYGROUND_PACK_COMMAND` 指定的命令，如 `npm`）把 `plugin/` 打成 `vendor/dsh-playground-hello-0.1.0.tgz`，用 `--pack-destination` 输出到 `vendor/`。
-- `playground.config.ts`：`baseline: {}` 和 `withPlugin`（`profile.packages` 预装上面的安装包）。
-- `scenarios/plugin-installed.ts`：`targets: ["withPlugin"]`，检查插件管理页列出 `dsh-playground-hello` 且已启用。
+- `plugin/`：一个极简的 DSH 组合包插件。`package.json` 声明 `dsh.manifestVersion` 和 `dsh.bundle.patch`，`cordis.patch.yml` 用 `insert` 加一行 `dsh-playground-hello`，`index.js` 是最小 Cordis 插件。
+- `scripts/pack-plugin.mjs`：使用 `pnpm pack` 或 `PLAYGROUND_PACK_COMMAND` 指定的打包命令把 `plugin/` 打进 `vendor/`。产出的安装包名称与 `plugin/package.json` 中的包名和版本一致，并被 `playground.config.ts` 引用。
+- `playground.config.ts`：定义 `baseline`（空配置）和 `withPlugin`，后者通过 `profile.packages` 预装 `pack-plugin.mjs` 产出的安装包。
+- `scenarios/plugin-installed.ts`：把 `targets` 限定为 `withPlugin`，检查插件管理页把 `dsh-playground-hello` 列为已安装且已启用。
 
-## 先打包再启动（`prepare`）
+## 先打包再启动
 
-`profile.packages` 只收已存在的 `.tgz` 文件。在本目录先打包，再按[验证技能](../../skills/dsh-web-profile-playground/SKILL.zh.md)准备并验证：
+`profile.packages` 要求插件安装包文件已经存在。先在本目录打包插件，再按[验证技能](../../skills/dsh-web-profile-playground/SKILL.zh.md)在 `withPlugin` 目标上准备并验证 `plugin-installed` 场景，命令入口按[示例总览](../README.zh.md)选择：
 
 ```sh
 node scripts/pack-plugin.mjs
-dsh-playground prepare --target withPlugin --scenario plugin-installed --json
-# 验证完成后停止：
-dsh-playground stop --target withPlugin --scenario plugin-installed
+dsh-playground prepare --target withPlugin --scenario plugin-installed
 ```
 
-对比不带插件的 `baseline`：用 `prepare --target baseline` 做手动预览（`plugin-installed` 的 `targets` 只允许 `withPlugin`）。
-
-`vendor/*.tgz` 和 `.dsh-playground/` 已在本目录的 `.gitignore` 中忽略。
+要对比不装插件的 `baseline` 目标，不带 `--scenario` 执行 `prepare --target baseline` 做手动预览即可。用完后用 `stop` 停止工作实例。生成的 `vendor/*.tgz` 和 `.dsh-playground/` 已写入本目录的 `.gitignore`。
 
 ## 在运行中的页面安装插件
 
-镜像在构建时已在容器内部通过 `npm install -g` 安装了 `pnpm`（仅容器内全局，与宿主机无关），并通过 `apt-get` 安装了 `git`。容器内 `DSH_HOME`、家目录和 `/dsh/tmp` 都是可写挂载，因此在 Web 插件管理页里给运行中的实例安装本地包不需要重启工作实例：
+工作实例镜像自带 `pnpm` 和 `git`，容器内的 `$DSH_HOME`、家目录和 `/dsh/tmp` 都是可写挂载，因此在 Web 插件管理页给运行中的工作实例安装本地包不需要重启实例：
 
-1. 起空环境：`dsh-playground prepare --target baseline --json`，拿到 `data.url` 和 `data.dshHome`。
-2. 把 `vendor/dsh-playground-hello-0.1.0.tgz` 复制到宿主 `data.dshHome` 目录下（它在容器里对应 `$DSH_HOME`）。
-3. 打开 `data.url` 的插件管理页，选择从本地包安装，填容器内路径 `$DSH_HOME/dsh-playground-hello-0.1.0.tgz`。
-4. 卸载也在同一个页面操作。
+1. 不带 `--scenario` 启动 `baseline` 目标，从命令行输出中获取实例网址和 `dshHome` 的宿主目录。
+2. 把 `vendor/` 下打包好的插件 `.tgz` 复制进这个宿主机 `dshHome` 目录。它在容器里对应 `$DSH_HOME`。
+3. 打开实例网址进入插件管理页，选择从本地包安装，填该安装包在容器内 `$DSH_HOME` 下的路径。
+4. 在同一个页面上卸载它，对比前后变化。
 
-也可以预先用 `mounts` 只读挂载一个目录（例如 `{ source: "./vendor", target: "/dsh/plugins" }`，然后在页面填 `/dsh/plugins/dsh-playground-hello-0.1.0.tgz`）。不要把包放在容器的 `/tmp`：它是内存临时文件系统（tmpfs），容器重启后就没了。注意 `prepare --reset` 会把旧工作实例整个目录归档，新工作实例的 `dshHome` 是重新生成的，需要重新复制。
+也可以预先用 `mounts` 把 `vendor/` 只读挂载到 `/dsh` 下一个新的顶级目录，再从挂载路径安装。不要把安装包放进容器的 `/tmp`，它是内存文件系统，容器重启后内容会丢失。注意用 `--reset` 重建工作实例会重新生成 `dshHome` 目录，手动复制到旧目录里的安装包需要重新复制到新实例中。
