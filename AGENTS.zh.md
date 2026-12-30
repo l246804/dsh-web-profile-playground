@@ -17,9 +17,9 @@
 
 | 改动类型 | 需要同步核对的内容 |
 | --- | --- |
-| 命令行命令、选项或参数、`--json` 输出结构、`error.code` 取值或退出码 | 根 README 的[命令行契约](README.zh.md#cli-contract)和[快速开始](README.zh.md#quick-start)；随包技能的工作流程步骤和命令行参考；示例 README 中的命令示例；架构说明里的命令行模块行 |
-| 配置项、场景定义、种子配置字段、默认值、校验或合并规则 | 根 README 的[配置](README.zh.md#configuration)和[合并规则](README.zh.md#merge-rules)；随包技能里的模式选择、目标与场景前置条件和配置类错误说明；`examples/` 下的配置与场景文件以及受影响的示例 README |
-| 工作实例生命周期、`state.json` 字段、`prepare` 返回字段、`stop` 范围、归档、挂载或网络行为 | 根 README 的[概览](README.zh.md#overview)、[快速开始](README.zh.md#quick-start)、`prepare` 字段和 `list`/`stop` 说明；随包技能的工作流步骤、`prepare` 字段表和会话证据读取范围；架构说明的工作实例布局与运行环境章节 |
+| 命令行命令、选项或参数、`--json` 输出结构、`error.code` 取值或退出码 | 根 README 的[命令行契约](README.zh.md#cli-contract)（含 `clean` 与 `doctor` 的 `config` 检查）和[快速开始](README.zh.md#quick-start)（含 `package.json` 脚本模板）；随包技能的工作流程步骤和命令行参考；示例 README 中的命令示例；架构说明里的命令行模块行 |
+| 配置项、场景定义、种子配置字段、默认值、校验或合并规则 | 根 README 的[配置](README.zh.md#configuration)（含仅脚本配置模块限制与 `runtime.publicHost`）和[合并规则](README.zh.md#merge-rules)；随包技能里的配置与目标准备、模式选择、目标与场景前置条件和配置类错误说明；`examples/` 下的配置与场景文件以及受影响的示例 README |
+| 工作实例生命周期、`state.json` 字段、`prepare` 返回字段、`stop` 与 `clean` 范围、归档、目录布局、挂载或网络行为 | 根 README 的[概览](README.zh.md#overview)、[快速开始](README.zh.md#quick-start)、`prepare` 字段和 `list`/`stop`/`clean` 说明；随包技能的工作流步骤、`prepare` 字段表和会话证据读取范围；架构说明的工作实例布局与运行环境章节 |
 | 工作实例镜像、版本对齐规则、`doctor` 检查或 `Dockerfile` | 根 README 的[快速开始](README.zh.md#quick-start)环境要求、[容器与网络](README.zh.md#containers-and-runtimes)和相关命令行说明；随包技能的环境检查步骤；开发镜像的搭建方式变化时同步贡献指南 |
 | 技能说明、工作流程规则或技能路径查找逻辑 | [随包技能](skills/dsh-web-profile-playground/SKILL.zh.md)；根 README 的[验证技能](README.zh.md#how-verification-works)章节；架构说明里的技能模块行；技能文件名或语言选项变化时同步相关测试 |
 | Node、DSH、pnpm 的版本要求、包名、可执行文件名或发布打包范围 | 根 README 的徽标与环境要求；贡献指南的环境搭建部分；基础镜像 pnpm 版本变化时同步 `Dockerfile` |

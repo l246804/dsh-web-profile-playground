@@ -1,142 +1,207 @@
 ---
 name: dsh-web-profile-playground
-description: Run isolated DeepSeek Harness web profile workers and verify plugins in DSH Web. Use when verifying plugin UI in a temporary worker, running user-defined scenarios against their rubric, or starting a manual preview of a target.
+description: Run isolated DeepSeek Harness web profile workers in containers. Use to prepare or edit playground config and targets, verify plugin behavior in DSH Web with or without scenarios, or start a manual preview URL.
 ---
 
 # dsh-web-profile-playground
 
-<p>English · <a href="./SKILL.zh.md">中文</a></p>
+Run DSH `web` profiles as isolated container workers and verify plugins in DSH Web. Containers run through `runtime.containerCommand` in the config.
 
-This playbook runs DeepSeek Harness (`dsh`) `web` profiles in isolated Docker containers so you can verify plugins without touching the DSH environment installed on the host. Each worker runs in its own container with its own home, workspace and URL.
+Use `dsh-wpp` (the alias for `dsh-web-profile-playground`) through the project's package runner in a project that installs the package, or through an existing project task or script that invokes it.
 
-Commands below use `dsh-wpp`, the short alias for the `dsh-web-profile-playground` binary. Both names run the exact same CLI. In a project that has `dsh-web-profile-playground` installed, run it through the project package runner, for example `pnpm exec dsh-wpp ...`.
+- **Target**: named seed fields under `targets` (`profile.packages`, `profile.patch`, files, `env`, mounts) that define a worker's initial state.
+- **Scenario**: a named check (`id`, `steps`, `rubric`, optional `targets` and seed fields) in a script module matched by `scenarios` globs. `steps` run in order; `rubric` stays with you as the judge.
+- **Worker**: one isolated instance per `(config, target, scenario)`. Its `slug` is `<target>` without a scenario or `<target>--<scenarioId>` with one (sanitized with a short hash suffix when needed). Files live at `<stateDir>/workers/<slug>/` and the container is `dsh-playground-<slug>`.
 
-Core concepts:
-
-- **Target**: a named starting configuration listed under `targets` in `playground.config.*`, such as plugin packages (`profile.packages`), `patch` rows (`profile.patch`), initial files and environment variables.
-- **Scenario**: a named check (`id`, `steps`, `rubric`, plus optional `targets` and seed fields) defined in a file matched by `scenarios` in the config. `steps` are the ordered instructions and `rubric` is the pass criteria.
-- **Worker**: one isolated running instance identified by its config file, `target` and `scenario`. A target's run without a scenario and its scenario runs are different workers.
-
-## Choose the mode
-
-Match the request to one of three modes before starting a worker.
-
-| Mode | When to use | Before starting |
-| --- | --- | --- |
-| Ad-hoc UI verification | You verify plugin UI behavior yourself by opening a worker and driving the page, without a predefined scenario. | Read the config file to find its `targets` keys. Use a target listed there, or confirm with the user which target to use and what initial state to add to the config before editing it. |
-| Scenario run | Run one or more scenarios the user defined against their `steps` and `rubric`. | Confirm the scenario `id` exists in the config and read each scenario's `targets` list. When that list is set, run the scenario only on one of those targets. |
-| Manual preview | The user wants a URL to operate the UI themselves without scenario judging. | Confirm the target name is in `targets` in the config. Start the worker, hand `data.url` to the user, and wait for the user to tell you when to stop. |
-
-If no config file exists or `targets` is empty, ask the user which target they want and get their agreement before creating or editing a config. Sending model messages in a worker needs the credentials the target expects, such as `DEEPSEEK_API_KEY` in the host environment or a `.env` file beside the config. Pure UI checks that send no model messages work without model credentials.
-
+<a id="workflow"></a>
 ## Workflow
 
-1. **Check targets and environment.** Read the config file (from the user, or `playground.config.*` in the current directory) and check its `targets` for the target name you will use. Run `dsh-wpp doctor --json` with `--config <path>` when the config is elsewhere. When `doctor` fails only on the `image` check because the worker image is missing or its DSH version differs, run `dsh-wpp image build --json` and then `dsh-wpp doctor --json` again.
-   Done when the target name is in `targets` and `doctor` exits 0 with `ok: true` and every entry in `data.checks` has `ok: true`. If `doctor` still fails, report `error.message` and any failed entries in `data.checks` to the user and resolve the failure together before starting a worker.
+### 1. Locate config and invocation
 
-2. **Start a worker.** Run `prepare` for the mode you chose:
-   - Scenario run: `dsh-wpp prepare --target <name> --scenario <id> --json`
-   - Ad-hoc UI verification or manual preview: `dsh-wpp prepare --target <name> --json`
+- Use the config path, target or scenario named by the user when given.
+- Otherwise search project files (excluding dependencies and build output) for `dsh-wpp`, `dsh-web-profile-playground` and `--config` to find existing invocations.
+- Search for script-module files named `playground.config` and read each candidate's `targets` and `--config` usage.
+- Ask which config to use when more than one candidate remains.
 
-   Parse the single JSON line on stdout and record `data.key`, `data.url`, `data.stateFile` and `data.scenarioFile`. When `prepare` reports the worker already exists, collect evidence from the running worker or ask the user first. Then rerun the same `prepare` with `--reset`, which archives the old worker directory.
-   Done when `prepare` exits 0 with `ok: true` and `data.url` answers an HTTP request. Read `data.warnings` for plugin activation or config errors. Warnings are best-effort, so an empty list still leaves `profile.patch` rows unproven and you confirm them in the page or the session. Fix reported problems and rebuild with `--reset` before verifying behavior.
+Done when one config file path and one CLI invocation method are selected.
 
-3. **Drive the page.** Open `data.url` (it carries the auth token) in a browser tool using a dedicated browser session or context for this worker. For a scenario run, read `steps` and `rubric` from `data.scenarioFile` and follow `steps` in order. Send only `steps[i].text` to the session under test when a step asks you to message the agent, and do UI steps in the page. Keep `rubric` private to your own context so the model under test is not told the pass criteria. If a question card appears and `steps` gives no answer, pick the recommended option or the first option and note your choice. For ad-hoc UI verification, perform the checks you agreed on with the user. For a manual preview, give `data.url` to the user and drive the page only if asked. Capture complete screenshots using the [Complete screenshots](#complete-screenshots) steps and save them on the host in `dirname(data.stateFile)`, such as `<stateDir>/<key>/screenshots/` outside the mounted workspace. Wait for any asynchronous work a step started to finish before taking final screenshots.
-   Done when every required page action has run and every requested screenshot is saved on disk and non-empty.
+### 2. Prepare config within scope and privacy rules
 
-4. **Collect evidence and report.** For a scenario run, read [session evidence](#session-evidence) while the worker is still up, then judge each `rubric` item using [judging evidence](#judging-evidence). If `steps` or the user asks for a script against the running worker, such as a summary script, run it before stopping. For ad-hoc UI verification, report what you checked, what happened, and the screenshots or session facts behind your conclusion. For a manual preview, give the user `data.url` and stop only when asked.
-   Done when every scenario `rubric` item has a verdict and an evidence pointer, or your ad-hoc check or preview results are with the user. You have also inspected every screenshot yourself.
+- Reuse existing targets when they fit the task.
+- Edit one config file and declare only the `targets` and `scenarios` needed for this request and any follow-up the user confirmed.
+- Declare scenario entries and `scenarios` globs only in tasks that include scenarios; `scenarios` defaults to `[]` when omitted.
+- Use `defineConfig({...})` as the default export for configs and `defineScenario({...})` for scenarios; relative paths resolve from the config file's directory.
 
-5. **Stop the worker.** Close your browser session first, then stop the worker:
-   - Scenario worker: `dsh-wpp stop --target <name> --scenario <id>`
-   - Worker started without a scenario: `dsh-wpp stop --target <name>` stops only that target's scenario-less worker while scenario workers on the same target keep running.
-   - Every worker recorded in `runtime.stateDir`: `dsh-wpp stop --all`. Configs sharing the same `stateDir` share this list.
+Privacy rules for credentials and personal environment data:
 
-   Done when `stop` exits 0 and `dsh-wpp list --json` reports `status: "stopped"` for those workers. Stopping keeps all files on disk for later inspection.
+- Source model credentials from environment variables or a `.env` file supplied by the user; host credential stores such as `$DSH_HOME/.credentials.yaml` stay out of configs and secret extraction.
+- Keep secret values out of command output, logs, screenshots and replies.
+- Ask for explicit user agreement before passing host credentials into a worker or writing a personal gateway address or local machine path into a shared config.
+- Run pure UI checks without model credentials; require credentials only when sending model messages inside a worker.
 
+Done when the config declares only what the agreed task requires and every credential reference has a user-supplied or approved source.
+
+### 3. Check environment and capability
+
+Run the environment check (or pass `--json` to the project's `doctor` task):
+
+```sh
+dsh-wpp doctor --config <path> --json
+```
+
+- `doctor` checks Node, `runtime.containerCommand`, host `dsh --version` and the worker image. When a config loads, a `config` check also validates scenario files and seed references (`profile.packages`, `assets`, `mounts.source`, `${VAR}`).
+- On `image` failure: run `dsh-wpp image build --json`, then rerun `doctor`.
+- On `config` failure: run the project's build or pack command for missing package files, or fix the named config entry or `${VAR}` variable (ask the user when values are needed).
+- For ad-hoc UI verification and scenario runs, use an available browser tool that can drive a page in its own session, read and execute page structure and scripts, capture network requests when needed, and take PNG screenshots.
+- When no browser tool is available, tell the user and deliver manual preview instead.
+
+Done when `doctor` exits 0 with `ok: true`, every `data.checks` entry is `ok: true`, the target exists in `targets`, and browser capability is ready (or the mode is manual preview).
+
+### 4. Start the worker
+
+Scenario run:
+
+```sh
+dsh-wpp prepare --target <name> --scenario <id> --config <path> --json
+```
+
+Ad-hoc UI verification or manual preview:
+
+```sh
+dsh-wpp prepare --target <name> --config <path> --json
+```
+
+- Record `slug`, `url`, `stateFile` and `scenarioFile` from `data` (read the JSON line when a runner prints extra lines).
+- When using an existing project script or task, pass the same `--target`, `--scenario` and `--json` options and follow that runner's argument-forwarding convention.
+- When the worker already exists, collect evidence or ask the user first, then rerun the same command with `--reset`. This archives the old directory to `<stateDir>/archive/<slug>/<timestamp>/` with `status: "stopped"` and `archivedAt`.
+- When `slug` belongs to another `configFile`, give each config its own `runtime.stateDir`.
+- Read `warnings`. An empty list is best-effort; when a page panel fails (such as `Refresh failed`), inspect HTTP responses and container logs to confirm `profile.patch` took effect.
+
+Done when `prepare` exits 0 with `ok: true`, `data.url` answers HTTP, and `warnings` has been reviewed.
+
+### 5. Drive and collect evidence
+
+- **Manual preview**: hand `data.url` to the user and drive the page only when asked.
+- **Ad-hoc UI verification**: perform the checks agreed with the user.
+- **Scenario run**: read `steps` and `rubric` from `data.scenarioFile` and execute `steps` in order.
+  - Send only `steps[i].text` to the session under test for prompt steps; perform UI steps yourself.
+  - Keep `rubric` out of messages to the session under test.
+  - Answer unspecified question cards with the recommended or first option and note your choice.
+- Read evidence from the live worker using [Session evidence](#session-evidence) and judge it under [Verdicts](#verdicts).
+- Run user- or scenario-requested report scripts before stopping.
+
+Done when required actions are complete, required screenshots are saved and inspected, and each scenario `rubric` item has a verdict with an evidence pointer (or manual preview results are delivered).
+
+### 6. Stop and clean on demand
+
+For non-preview runs, close your browser session and stop with the same `--target` and `--scenario` you started with (or the paired project stop script):
+
+Scenario worker:
+
+```sh
+dsh-wpp stop --target <name> --scenario <id> --config <path>
+```
+
+Scenario-less worker (stops only this target's scenario-less instance):
+
+```sh
+dsh-wpp stop --target <name> --config <path>
+```
+
+All workers in `stateDir` (shared by configs sharing `stateDir`):
+
+```sh
+dsh-wpp stop --all --config <path>
+```
+
+- Leave manual previews running until the user asks to stop, and include the matching `stop` command in your reply.
+- `stop` keeps files on disk. For disk cleanup, pass exactly one flag:
+
+```sh
+dsh-wpp clean --stopped --config <path>
+dsh-wpp clean --archived --config <path>
+```
+
+`clean --stopped` removes `stopped` and `failed` worker directories (keeping locks and running workers); `clean --archived` removes archive buckets.
+
+Done when `stop` exits 0 and `dsh-wpp list --config <path> --json` reports `status: "stopped"` for the targeted workers, or manual preview is running with stop instructions given to the user.
+
+<a id="evidence"></a>
 ## Evidence and verdicts
 
 ### Complete screenshots
 
-Conversation pages often scroll inside an inner panel, so a plain viewport capture can cut off earlier turns. At each screenshot point:
+<a id="screenshots"></a>
 
-1. Inspect the page snapshot for the conversation scroll container. When turns are clipped inside a scrollable element, where `scrollHeight` exceeds `clientHeight`, temporarily set `height: auto`, `max-height: none` and `overflow: visible` on it and record its previous inline styles.
-2. Wait for one paint, then take a full-page screenshot.
-3. Restore every inline style you changed, view the image yourself, and confirm it is non-empty and shows the full conversation you meant to capture. If no inner panel scrolls, a normal full-page screenshot is enough.
+Conversation pages scroll inside inner panels. At each screenshot point:
+
+1. Find the conversation scroll container in the page snapshot. Where a scrollable element clips turns (`scrollHeight` > `clientHeight`), save its inline styles and temporarily set `height: auto`, `max-height: none`, `overflow: visible`.
+2. Wait one paint, take a full-page screenshot, then restore every inline style you changed.
+3. View the image yourself to confirm it is non-empty and shows the complete content. If no panel scrolls, take a normal full-page screenshot.
+
+Save screenshots under `dirname(data.stateFile)/screenshots/`.
 
 ### Session evidence
 
-Read session evidence from the worker at `data.url` before stopping it, keeping every query read-only. DSH interfaces and storage layouts change across releases, so discover what this version exposes in the moment. Scope every lookup to the worker behind `data.url` so you read this worker's own sessions.
+<a id="session-evidence"></a>
 
-Try these evidence sources in order, moving to the next one only when the current source cannot cover the facts listed below:
+Collect evidence from the worker at `data.url` with read-only queries before stopping it, scoped to this worker. Try these sources in order, moving on when one misses a fact:
 
-1. **Use the page at `data.url`.** Check the session view and its menus for history, session details, diagnostics or export actions. Read the conversation there and, when an export or download is offered, save it under `dirname(data.stateFile)`.
-2. **Observe the worker's own HTTP traffic.** When the page view leaves gaps, capture the network requests the page at `data.url` sends while you open session lists, history or details in it. Read the JSON responses those requests already return, or replay one captured read request with the headers the page sent. Treat endpoint paths and payload shapes as whatever this version actually returned.
-3. **Check logs for startup or provider failures.** Read `web.log` in the same host directory as `stateFile` when a session fails before producing turns, for example on plugin load errors or model provider rejections.
+1. **Page at `data.url`**: read session views, history, details, diagnostics or export actions; save exports under `dirname(data.stateFile)`.
+2. **HTTP traffic**: capture the page's requests when opening session lists, history or details, read their JSON responses, or replay a read request with the page's headers using the shapes this DSH version returns.
+3. **Startup logs**: read `web.log` beside `state.json` for `prepare` startup failures and initial plugin activation errors. It holds only startup-phase logs.
+4. **Runtime logs**: for errors after a session starts (model provider rejections, runtime plugin or tool errors), check the page session, diagnostics or HTTP responses first; when more detail is needed, run `<containerCommand> logs <containerName>` (`containerName` comes from `state.json` or `list --json`).
 
-If none of these sources yields a piece of evidence in this DSH version, mark the `rubric` items that depend on it `unverified` and state what you tried and what is missing.
+For `rubric` items these sources cannot cover, judge `unverified` and state what you tried and what is missing.
 
-From the session records you found, verify:
+### Verdicts
 
-- **Turn outcome.** Whether each turn finished normally or stopped early, whether the session is still running, and any error message recorded for the turn. A page that looks fine can still hide a failed turn caused by missing credentials, rate limits or rejected model settings.
-- **Tool calls and results.** Which tools actually ran, the arguments passed to them and what each returned, including permission or sandbox denials.
-- **Model, preset and messages.** Which model route and agent preset the session used, the prompts sent into the session, and the assistant's replies.
+<a id="verdicts"></a>
 
-In your report, cite the session identifier and where you read the record, such as the page history view or a specific HTTP request to `data.url`.
+Cross-check session facts before judging: turn outcomes and errors (`turn` completion vs early stop), actual tool calls with arguments and results (including permission or sandbox denials), and the model route, agent preset and prompts used. Model prose states intent; tool call records prove what ran.
 
-### Judging evidence
-
-Match evidence to each `rubric` item's kind:
-
-- **UI items** (layout, visual state, dialogs, rendered output, interaction feedback): rely on the live page and your complete screenshots.
-- **Behavior items** (selected model, tools run and their results, permission or sandbox decisions, plugin activation): rely on session records. Model prose describes intent, whereas recorded tool calls and results show what executed.
-- **Cross-check items.** When a `rubric` item covers both UI and behavior, such as a tool result that must match a card on screen, check both sources and confirm they agree.
-
-Give each `rubric` item one verdict and its evidence pointer, such as a screenshot path, a saved export path or a summary of session records with the source you read:
+- **UI items** (layout, visual state, dialogs, rendered content, feedback): live page and complete screenshots.
+- **Behavior items** (model selected, tools run and results, permission decisions, plugin activation): session records.
+- **Cross-check items** (tool results must match page cards): both sources, confirmed to agree.
 
 | Verdict | When |
 | --- | --- |
 | `pass` | Evidence confirms the `rubric` item. |
 | `fail` | Evidence contradicts the `rubric` item. |
-| `unverified` | Required evidence is missing, unreadable or ambiguous. State what evidence is missing and leave the item for the user to decide. |
+| `unverified` | Evidence is missing, unreadable or ambiguous. Note what is missing for the user. |
 
+Cite the session identifier and source (page view, HTTP request or log) in your report.
+
+<a id="cli"></a>
 ## CLI reference
 
-Pass `--config <path>` after the subcommand when the config file is not in your current working directory, for example `dsh-wpp list --config playground/playground.config.ts`. Without `--config`, the CLI looks only in the current working directory for a config module named `playground.config` in any script or data format the loader supports, and does not search parent directories. Relative paths in the config (`runtime.stateDir`, `scenarios`, `profile.packages` and mount sources) resolve from the config file's directory.
+Config lookup and format rules:
 
-Use `dsh-wpp list --json` to list scenario definitions and recorded workers. Read `targets` in the config file to enumerate targets. Its `data` holds:
-- `scenarios` is `[{ id, file, targets }]`, where `targets` lists the target names allowed for that scenario and `null` allows all config targets.
-- `workers` comes from `state.json` and lists previously prepared workers with `target`, `scenario` (`null` when created without `--scenario`), `status` (`preparing`, `running`, `stopped` or `failed`), `url` and host `paths`. A recorded `running` status means it was running when last checked and the container may since have exited.
+- Pass `--config <path>` after the subcommand whenever the config is outside the working directory, unless an existing project task or script already supplies it.
+- Without `--config`, the CLI looks only for `playground.config` in the current working directory.
+- Write configs and scenarios as script modules with the default exports shown above; the `CONFIG` error message lists the accepted script extensions.
+- Validation rejects unknown fields, non-script scenario matches, overlapping `files`/`assets` destinations, duplicate mount targets and unset `${VAR}` variables.
+- Reserved files (`cordis.patch.yml` under `dshHome`/`profileHome`, `package.json` under `profileHome`) are managed through `profile.patch` and `profile.packages` rather than `files`/`assets`.
 
-| Command | Required | Optional | Purpose | `data` on success |
-| --- | --- | --- | --- | --- |
-| `dsh-wpp skill` | none | `--zh`, `--json` | Print the skill file path, `SKILL.zh.md` with `--zh`. Needs no config and no Docker. Prints a plain path without `--json`. | `{ path }` |
-| `dsh-wpp doctor` | none | `--config`, `--json` | Check Node version, container CLI, host `dsh --version` and worker image. Works without a config. | `{ checks: [{ name, ok, detail }] }` |
-| `dsh-wpp image build` | none | `--config`, `--json` | Build image `dsh-web-profile-playground:<host-dsh-version>-<arch>` matching your host DSH version. Works without a config. | `{ image }` |
-| `dsh-wpp list` | none | `--config`, `--json` | List matched scenarios and recorded workers in `stateDir`. | `{ scenarios: [...], workers: [...] }` |
-| `dsh-wpp prepare` | `--target <name>` | `--scenario <id>`, `--reset`, `--port <1-65535>`, `--config`, `--json` | Validate inputs, start a worker and wait up to 120s for HTTP. Omit `--scenario` for ad-hoc UI verification or a manual preview. | See the `prepare` `data` table below |
-| `dsh-wpp stop` | `--target <name>` or `--all` | `--scenario <id>`, `--config`, `--json` | Stop and remove containers while keeping files on disk. Use either `--target` or `--all`. | `{ stopped: [...] }` |
-
-Output and error rules:
-
-- With `--json`, stdout is one JSON line. Success returns `{ "ok": true, ... }`. Failure returns `{ "ok": false, ... }` with `error.code` and `error.message`, and some failures attach `data`. Parse stdout only when neither `--help` nor `--version` is present.
-
-| `error.code` | Exit | Meaning and next step |
-| --- | --- | --- |
-| `USAGE` | 1 | Bad command arguments, or a request the loaded config rejects such as an unknown target, a scenario disallowed on that target, or an existing worker started without `--reset`. Read `error.message` for the exact reason, fix the arguments or confirm the target with the user. |
-| `CONFIG` | 1 | A config file, scenario file or `state.json` is missing or invalid, or a seed reference such as a package path or `${VAR}` cannot resolve. Read `error.message` for the file, field and path, fix the cause or ask the user, and only then run `prepare` again. A corrupt `state.json` leaves its directory untouched on disk even with `--reset`. Hand the path in the error to the user. |
-| `ENVIRONMENT` | 2 | The container CLI, host `dsh`, worker image, profile setup or container stop step failed. Run `dsh-wpp doctor --json` and resolve the failed check before retrying. |
-| `START_FAILED` | 2 | The container exited before printing a URL or timed out answering HTTP. Read `web.log` in the `stateFile` directory and report the cause. |
-| `INTERNAL` | 1 | An unexpected exception. Report `error.message` and the stack trace on stderr to the user. |
-
-Fields of `prepare --json` `data`:
-
-| Field | Meaning |
+| Command | Purpose |
 | --- | --- |
-| `key` | Short hash identifying this worker on disk, stored under `<stateDir>/<key>/` |
-| `url` | Reachable URL including the auth token |
-| `scenarioFile` | Absolute scenario file path, or `null` when started without `--scenario` |
-| `dshHome`, `home`, `profileHome`, `workspace`, `documents` | Host paths to the worker's seeded directories: its DSH data root, container OS home, `web` profile directory, default workspace and mounted documents directory |
-| `stateFile` | Host path to `state.json`, with `web.log` in the same directory |
-| `warnings` | Best-effort startup warning lines collected from container logs |
-| `archiveDir` | Present only when `--reset` archived a previous worker directory |
+| `dsh-wpp skill [--zh] [--json]` | Print the bundled skill file path (with `--zh` printing `SKILL.zh.md`); needs no config or container runtime. |
+| `dsh-wpp doctor [--config <path>] [--json]` | Check Node, container CLI, `dsh` version, image and (with config) static `config` seed checks. |
+| `dsh-wpp image build [--config <path>] [--json]` | Build the worker image matching host `dsh --version`; needs no config. |
+| `dsh-wpp list --config <path> [--json]` | List matched scenarios and workers under `workers/` with their status, URL and host `paths`. |
+| `dsh-wpp prepare --target <name> [--scenario <id>] [--reset] [--port <n>] --config <path> [--json]` | Start a worker; returns `slug`, `target`, `scenario`, `url`, host directories, `stateFile`, `scenarioFile`, `warnings` and optional `archiveDir`. |
+| `dsh-wpp stop (--target <name> [--scenario <id>] \| --all) --config <path> [--json]` | Stop containers, keep disk files; partial `--all` failures return `data.stopped` with the error. |
+| `dsh-wpp clean (--stopped \| --archived) --config <path> [--json]` | Remove stopped/failed worker directories or archive buckets; returns `data.removed`. |
+
+Run `dsh-wpp <subcommand> --help` for flag syntax and `--json` envelope details. With `--json`, stdout is one JSON line (`--help` and `--version` stay plain text):
+
+- Success: `{ "ok": true, "command", "data" }`.
+- Failure: `{ "ok": false, "command", "error": { "code", "message" } }` plus optional `data`.
+
+| `error.code` | Exit | Next step |
+| --- | --- | --- |
+| `USAGE` | 1 | Bad flags, unknown target or scenario, worker already exists without `--reset`, `slug` owned by another `configFile`, busy lock, or invalid `stop`/`clean` combination. Read `error.message`, adjust flags or ask the user. |
+| `CONFIG` | 1 | Config or scenario script module, or `state.json`, failed loading or validation, or a seed reference did not resolve. Fix the named field, file or variable; ask the user when unsure. |
+| `ENVIRONMENT` | 2 | Container CLI, host `dsh`, image, profile setup or container stop failed. Run `doctor --json` and resolve the failing check. |
+| `START_FAILED` | 2 | Container exited before printing a URL or timed out answering HTTP. Read `web.log` and container logs. |
+| `INTERNAL` | 1 | Unexpected error. Report `error.message` and the stderr stack trace. |

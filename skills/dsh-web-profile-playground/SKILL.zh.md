@@ -1,142 +1,207 @@
 ---
 name: dsh-web-profile-playground
-description: 运行隔离的 DeepSeek Harness web profile 工作实例并在 DSH Web 中验证插件。用于在临时工作实例里验证插件界面、按用户定义的 rubric 运行场景，或启动目标的手动预览。
+description: 在隔离容器中运行 DeepSeek Harness web profile 工作实例。用于准备或修改演练场配置与目标、按场景或临时界面验证 DSH Web 中的插件行为，或启动供人操作的手动预览网址。
 ---
 
 # dsh-web-profile-playground
 
-<p><a href="./SKILL.md">English</a> · 中文</p>
+把 DSH `web` profile 作为隔离容器工作实例运行，并在 DSH Web 中验证插件。容器运行命令以配置中的 `runtime.containerCommand` 为准。
 
-本手册在隔离的 Docker 容器里运行 DeepSeek Harness（`dsh`）的 `web` profile，供你验证插件而不影响宿主机上安装的 DSH 环境。每个工作实例都在独立容器中运行，拥有各自的家目录、工作区和网址。
+使用 `dsh-wpp`（`dsh-web-profile-playground` 的命令别名）时，在安装了该包的项目中通过项目的包运行器调用，或通过项目中已有的调用它的任务或脚本执行。
 
-下文统一用 `dsh-wpp`，它是 `dsh-web-profile-playground` 命令的短别名，两个名字运行同一个 CLI。请在安装了 `dsh-web-profile-playground` 的项目里通过项目的包运行器执行，例如 `pnpm exec dsh-wpp ...`。
+- **目标（Target）**：`targets` 下的命名种子字段（`profile.packages`、`profile.patch`、文件、`env`、挂载），决定工作实例的初始状态。
+- **场景（Scenario）**：一项命名检查（`id`、`steps`、`rubric`，可选 `targets` 和种子字段），定义在 `scenarios` 通配规则匹配到的脚本模块中。`steps` 按顺序执行，`rubric` 留在你手里作为判定标准。
+- **工作实例（Worker）**：每个 `(config, target, scenario)` 对应一个隔离实例。`slug` 在不带场景时是 `<target>`，带场景时是 `<target>--<scenarioId>`（需要时经清洗并附短哈希后缀）。文件位于 `<stateDir>/workers/<slug>/`，容器名为 `dsh-playground-<slug>`。
 
-核心概念：
-
-- **目标（Target）**：列在 `targets` 字段下（位于 `playground.config.*`）的命名初始配置，例如插件包（`profile.packages`）、`patch` 行（`profile.patch`）、初始文件和环境变量。
-- **场景（Scenario）**：一项命名的检查（包含 `id`、`steps`、`rubric` 以及可选的 `targets` 和种子配置字段），定义在配置文件 `scenarios` 匹配到的文件里。`steps` 是顺序执行的步骤，`rubric` 是判定通过的标准。
-- **工作实例（Worker）**：一个正在运行的隔离实例，由配置文件、`target` 和 `scenario` 共同确定。同一目标不带场景的运行与它的场景运行是不同的工作实例。
-
-## 选择使用模式
-
-启动工作实例前，先把用户的请求归入以下三种模式之一。
-
-| 模式 | 适用情况 | 启动前做什么 |
-| --- | --- | --- |
-| 临时界面验证 | 由你打开一个工作实例并直接在页面里操作，验证插件界面行为，不跑预设场景。 | 读取配置文件找到其中的 `targets` 键。使用其中已有的目标，或者在修改配置前先与用户确认用哪个目标、要加什么初始状态。 |
-| 场景运行 | 按用户定义的 `steps` 和 `rubric` 运行一项或多项场景。 | 确认场景 `id` 在配置里存在并查看该场景的 `targets` 列表。当列表有值时，只在这些目标上运行该场景。 |
-| 手动预览 | 用户想要一个网址自己操作界面，不需要场景判定。 | 确认目标名称在配置的 `targets` 中。启动工作实例后把 `data.url` 交给用户，等用户通知你何时停止。 |
-
-如果没有配置文件，或者 `targets` 为空，先问清用户想要哪个目标，征得同意后再新建或修改配置。需要在工作实例里发送模型消息时，目标要求的模型凭据必须已经备好，例如宿主环境变量里的 `DEEPSEEK_API_KEY` 或配置文件旁边的 `.env` 文件。不发送模型消息的纯界面检查不需要模型凭据。
-
+<a id="workflow"></a>
 ## 工作流程
 
-1. **检查目标与环境。** 读取配置文件（由用户提供，或当前目录下的 `playground.config.*`），确认你要用的目标名称在其中的 `targets` 里。运行 `dsh-wpp doctor --json`，配置文件在别处时加上 `--config <path>`。如果 `doctor` 只在 `image` 检查项上失败，原因是工作实例镜像缺失或镜像内 DSH 版本与宿主不一致，先运行 `dsh-wpp image build --json` 构建镜像，再运行一次 `dsh-wpp doctor --json`。
-   完成条件：目标名称在 `targets` 中存在，且 `doctor` 退出码为 0 并返回 `ok: true`，`data.checks` 中每一项都为 `ok: true`。如果 `doctor` 仍然失败，把 `error.message` 和 `data.checks` 里失败的项报告给用户，先与用户一起解决报错再启动工作实例。
+### 1. 定位配置与调用方式
 
-2. **启动工作实例。** 按所选模式运行 `prepare`：
-   - 场景运行：`dsh-wpp prepare --target <name> --scenario <id> --json`
-   - 临时界面验证或手动预览：`dsh-wpp prepare --target <name> --json`
+- 用户给了配置路径、目标或场景时直接使用。
+- 否则在项目文件里（排除依赖目录与构建产物）搜索 `dsh-wpp`、`dsh-web-profile-playground` 和 `--config`，找到现有的调用。
+- 搜索名为 `playground.config` 的脚本模块，读取每个候选配置的 `targets` 和 `--config` 使用情况。
+- 仍有多个候选时，询问用户选哪一个。
 
-   解析标准输出上的单行 JSON，记下 `data.key`、`data.url`、`data.stateFile` 和 `data.scenarioFile`。如果 `prepare` 报错说工作实例已经存在，先从正在运行的实例收集证据或询问用户。然后在同一条 `prepare` 命令上加 `--reset` 重新运行，把旧实例目录归档。
-   完成条件：`prepare` 退出码为 0 并返回 `ok: true`，且 `data.url` 能收到 HTTP 响应。读取 `data.warnings` 检查插件激活失败或配置报错。警告收集是尽力而为的，列表为空时 `profile.patch` 是否全部生效仍需在页面或会话里验证。先修复报告的问题并用 `--reset` 重建，再验证行为。
+完成条件：选定唯一的配置文件路径和一种 CLI 调用方式。
 
-3. **操作页面。** 在浏览器工具里打开 `data.url`，其中带有访问令牌，并给这个工作实例使用独立的浏览器会话或上下文。如果是场景运行，读取 `steps` 和 `rubric`，它们来自 `data.scenarioFile`，再按顺序执行 `steps`：当某一步要求向被测智能体发消息时，只把 `steps[i].text` 发给被测会话，纯界面步骤在页面里操作。把 `rubric` 只保留在你自己的上下文里，避免被测模型提前得知通过标准。如果弹出了提问卡片而 `steps` 没有指定怎么回答，选择推荐项或第一项，并记下你的回答。如果是临时界面验证，执行你与用户商定的检查项。如果是手动预览，把 `data.url` 交给用户，只在用户要求时操作页面。截图按[完整截图](#完整截图)的方法完成，保存到宿主机的 `dirname(data.stateFile)` 下，例如挂载工作区之外的 `<stateDir>/<key>/screenshots/`。某一步启动的异步任务跑完之后，再截最终截图。
-   完成条件：所有要求的页面操作都已执行完毕，每张要求的截图都已保存到磁盘且文件非空。
+### 2. 在范围内并按隐私规则准备配置
 
-4. **收集证据并汇报。** 场景运行在停止工作实例之前先按[会话证据](#会话证据)收集证据，再按[证据判定](#证据判定)逐项判定 `rubric`。如果 `steps` 或用户要求针对运行中的实例执行脚本，例如汇总脚本，趁实例还在运行时执行它。临时界面验证完成后，汇报你检查了什么、实际发生了什么，以及支撑结论的截图或会话事实。手动预览则把 `data.url` 交给用户，只在被要求时停止。
-   完成条件：场景里的每一项 `rubric` 都有结论和证据出处，或者临时检查与预览的结果已经交给用户。每一张截图都由你亲自看过。
+- 已有目标符合任务需求时优先复用。
+- 在同一个配置文件里编辑，只声明完成本次请求及用户确认的后续所需的 `targets` 和 `scenarios`。
+- 只在包含场景验证的任务里声明场景条目和 `scenarios` 匹配规则；`scenarios` 省略时默认为 `[]`。
+- 配置默认导出 `defineConfig({...})`，场景默认导出 `defineScenario({...})`；相对路径相对于配置文件所在目录解析。
 
-5. **停止工作实例。** 先关闭你的浏览器会话，再停止工作实例：
-   - 场景工作实例：`dsh-wpp stop --target <name> --scenario <id>`
-   - 不带场景启动的工作实例：`dsh-wpp stop --target <name>` 只停止该目标下不带场景的那个实例，同一目标下的场景实例会继续运行。
-   - `runtime.stateDir` 下记录的全部工作实例：`dsh-wpp stop --all`。共用同一 `stateDir` 的多份配置共享这份列表。
+凭据与个人环境数据的隐私规则：
 
-   完成条件：`stop` 退出码为 0，且 `dsh-wpp list --json` 中这些实例均显示 `status: "stopped"`。停止会把磁盘上的文件保留下来供后续查看。
+- 模型凭据来自用户提供的环境变量或 `.env` 文件；宿主凭据存储文件（如 `$DSH_HOME/.credentials.yaml`）不进入配置，也不用于提取密钥。
+- 密钥值不进入命令输出、日志、截图和回复。
+- 把宿主凭据传进工作实例，或把个人网关地址、个人机器路径写入共享配置前，先取得用户明确同意。
+- 纯界面检查不带模型凭据运行；只有需要在工作实例里发送模型消息时才需要凭据。
 
+完成条件：配置只声明了约定任务所需的内容，且每个凭据引用都有用户提供或认可的来源。
+
+### 3. 检查环境与能力
+
+运行环境检查（或传 `--json` 运行项目的 `doctor` 任务）：
+
+```sh
+dsh-wpp doctor --config <path> --json
+```
+
+- `doctor` 检查 Node、`runtime.containerCommand`、宿主 `dsh --version` 和工作实例镜像。加载到配置时，`config` 检查还会校验场景文件和种子引用（`profile.packages`、`assets`、`mounts.source`、`${VAR}`）。
+- `image` 失败时：运行 `dsh-wpp image build --json`，再重跑 `doctor`。
+- `config` 失败时：缺少插件安装包文件就运行项目的构建或打包命令，否则修复指定的配置条目或 `${VAR}` 变量（需要具体取值时询问用户）。
+- 临时界面验证和场景运行使用当前环境中可用的浏览器工具：能在独立会话里操作页面、读取和执行页面结构与脚本、按需抓取网络请求并截取 PNG 图片。
+- 环境没有可用的浏览器工具时，告知用户并改为交付手动预览。
+
+完成条件：`doctor` 退出码为 0 并返回 `ok: true`，`data.checks` 每一项都是 `ok: true`，目标在 `targets` 中存在，且浏览器能力可用（或当前模式为手动预览）。
+
+### 4. 启动工作实例
+
+场景运行：
+
+```sh
+dsh-wpp prepare --target <name> --scenario <id> --config <path> --json
+```
+
+临时界面验证或手动预览：
+
+```sh
+dsh-wpp prepare --target <name> --config <path> --json
+```
+
+- 记下 `slug`、`url`、`stateFile` 和 `scenarioFile`（取自 `data`，运行器额外打印多行时读取其中的 JSON 行）。
+- 使用项目现成的脚本或任务时，传入相同的 `--target`、`--scenario` 和 `--json` 选项，并遵循该运行器的参数转发约定。
+- 工作实例已存在时，先收集证据或询问用户，再给同一条命令加 `--reset` 重跑。它会把旧目录归档到 `<stateDir>/archive/<slug>/<timestamp>/`，状态写为 `status: "stopped"` 和 `archivedAt`。
+- `slug` 属于另一个 `configFile` 时，为每份配置设置各自的 `runtime.stateDir`。
+- 读取 `warnings`。空列表只是尽力收集的结果；当页面面板报错（如 `Refresh failed`）时，检查 HTTP 响应和容器日志以确认 `profile.patch` 是否生效。
+
+完成条件：`prepare` 退出码为 0 并返回 `ok: true`，`data.url` 能收到 HTTP 响应，且已检查 `warnings`。
+
+### 5. 执行与取证
+
+- **手动预览**：把 `data.url` 交给用户，只在用户要求时操作页面。
+- **临时界面验证**：执行与用户约定的检查项。
+- **场景运行**：读取 `steps` 和 `rubric`（来自 `data.scenarioFile`）并按顺序执行 `steps`。
+  - 发消息步骤只把 `steps[i].text` 发给被测会话，纯界面步骤由你操作。
+  - 发给被测会话的消息里不含 `rubric`。
+  - 步骤未指定回答的提问卡片选推荐项或第一项并记下你的选择。
+- 按[会话证据](#session-evidence)从运行中的实例读取证据，按[判定](#verdicts)给出结论。
+- 用户或场景要求的报告脚本在停止实例之前运行。
+
+完成条件：要求的操作已完成，要求的截图已保存并亲自查看，每一项场景 `rubric` 都有结论和证据出处（或手动预览结果已交付用户）。
+
+### 6. 停止并按需清理
+
+非手动预览任务结束时，先关闭浏览器会话，再用启动时的 `--target` 和 `--scenario` 停止（或用配对的停止脚本）：
+
+场景工作实例：
+
+```sh
+dsh-wpp stop --target <name> --scenario <id> --config <path>
+```
+
+不带场景的工作实例（只停该目标不带场景的实例）：
+
+```sh
+dsh-wpp stop --target <name> --config <path>
+```
+
+`stateDir` 下的全部实例（共用 `stateDir` 的配置共享这份列表）：
+
+```sh
+dsh-wpp stop --all --config <path>
+```
+
+- 手动预览保持运行直到用户要求停止，并在回复里附上对应的 `stop` 命令。
+- `stop` 保留磁盘文件。回收磁盘时，两个选项只传其中一个：
+
+```sh
+dsh-wpp clean --stopped --config <path>
+dsh-wpp clean --archived --config <path>
+```
+
+`clean --stopped` 删除 `stopped` 和 `failed` 工作实例目录（保留锁文件和运行中的实例）；`clean --archived` 删除归档桶目录。
+
+完成条件：`stop` 退出码为 0 且 `dsh-wpp list --config <path> --json` 显示目标实例均为 `status: "stopped"`，或手动预览仍在运行且已把停止说明交给用户。
+
+<a id="evidence"></a>
 ## 取证与判定
 
 ### 完整截图
 
-会话页面常在内部面板里滚动，直接截取当前视口可能会截掉前面的轮次。在每个截图节点：
+<a id="screenshots"></a>
 
-1. 从页面结构快照里找到会话的滚动容器。当更早的轮次被可滚动元素裁掉，即它的 `scrollHeight` 大于 `clientHeight` 时，临时设置内联样式 `height: auto`、`max-height: none` 和 `overflow: visible`，并记下原先的内联样式值。
-2. 等待一次页面重绘，然后截取完整页面。
-3. 恢复所有你改过的内联样式，亲自查看图片，确认它非空且完整呈现你要截取的会话内容。如果页面没有内部滚动面板，直接截普通完整页面即可。
+会话页面在内部面板里滚动。在每个截图节点：
+
+1. 从页面快照里找到会话的滚动容器。当可滚动元素裁掉了更早轮次（`scrollHeight` > `clientHeight`）时，先保存原内联样式，再临时设置 `height: auto`、`max-height: none`、`overflow: visible`。
+2. 等待一次重绘，截取完整页面，然后恢复所有改过的内联样式。
+3. 亲自查看图片，确认它非空且呈现完整内容。没有内部滚动面板时截普通完整页面即可。
+
+截图保存在 `dirname(data.stateFile)/screenshots/` 下。
 
 ### 会话证据
 
-在停止工作实例前，从 `data.url` 指向的这个工作实例读取会话证据，全程只做只读查询。DSH 的接口和存储布局会随版本变化，所以现场探查当前版本提供什么。每次查找都限定在 `data.url` 对应的工作实例内，只读这个实例自己的会话。
+<a id="session-evidence"></a>
 
-按下面的顺序逐一尝试证据来源，当前来源覆盖不了下面列出的事实时再换下一个：
+停止工作实例前，从 `data.url` 指向的这个工作实例以只读方式收集证据，范围限定在这个实例内。按以下顺序尝试来源，当前来源缺某项事实时再换下一个：
 
-1. **使用 `data.url` 页面。** 在会话视图和它的菜单里找历史记录、会话详情、运行诊断或导出功能。在页面里直接阅读会话内容；如果提供导出或下载，把文件保存到 `dirname(data.stateFile)` 下。
-2. **观察工作实例自身的 HTTP 流量。** 当页面展示的信息有缺口时，用浏览器工具抓取你在 `data.url` 页面里打开会话列表、历史或详情时发出的网络请求。直接读取这些请求已经返回的 JSON 响应，或者用页面发出的请求头重放其中一条读取请求。接口路径和返回结构一律以当前版本实际返回的内容为准。
-3. **查看运行日志排查启动或模型服务故障。** 当会话还没跑出对话轮次就失败时，例如插件加载报错或模型服务商拒绝请求，查看 `web.log`（位于 `stateFile` 所在的宿主目录）。
+1. **`data.url` 页面**：查看会话视图、历史记录、详情、运行诊断或导出功能，导出文件保存到 `dirname(data.stateFile)` 下。
+2. **HTTP 流量**：抓取页面在打开会话列表、历史或详情时发出的请求，读取返回的 JSON，或用页面的请求头按当前 DSH 版本返回的数据结构重放读取请求。
+3. **启动日志**：读取 `web.log`（与 `state.json` 同目录）排查 `prepare` 启动失败和插件初始激活错误，它只包含启动阶段日志。
+4. **运行日志**：会话开始后的报错（模型服务拒绝、运行期插件或工具错误），先看页面会话、运行诊断或 HTTP 响应；需要更多细节时运行 `<containerCommand> logs <containerName>`（`containerName` 取自 `state.json` 或 `list --json`）。
 
-如果当前 DSH 版本里以上途径都拿不到某项证据，把依赖它的 `rubric` 项判为 `unverified`，并写明你尝试过哪些途径、还缺什么证据。
+这些来源覆盖不了的 `rubric` 项判为 `unverified`，并写明尝试过什么、还缺什么。
 
-从你拿到的会话记录里核对这些事实：
+### 判定
 
-- **轮次结果。** 每一轮对话是正常结束还是提前中止、会话是否还在运行，以及记录里的报错信息。页面看着正常，背后也可能有某一轮因为缺少凭据、触发限流或模型参数被拒而失败。
-- **工具调用与返回结果。** 实际运行了哪些工具、传入了什么参数、各自返回了什么，包括权限或沙箱拒绝的记录。
-- **模型、预设与消息。** 会话实际使用的模型路由和智能体预设、发给会话的提示词，以及助手的回复。
+<a id="verdicts"></a>
 
-在汇报里注明所用的会话标识，以及你是从哪里读到这份记录的，例如页面历史视图或发往 `data.url` 的某个 HTTP 请求。
+判定前交叉核对会话事实：轮次结果与报错（`turn` 完成还是提前中止）、实际工具调用及其参数和返回结果（含权限或沙箱拒绝），以及所用的模型路由、智能体预设和提示词。模型文字自述只代表意图，工具调用记录才证明执行了什么。
 
-### 证据判定
-
-按每一项 `rubric` 的类别匹配证据：
-
-- **界面类条目**（布局、视觉状态、对话框、渲染内容、交互反馈）：以实时页面和你截取的完整截图作为依据。
-- **行为类条目**（选中的模型、执行过的工具及其结果、权限或沙箱决策、插件激活状态）：以会话记录作为依据。模型的文字自述只能说明它打算做什么，实际执行了什么要看会话记录里的工具调用与返回结果。
-- **交叉核对类条目。** 当某项 `rubric` 同时涉及界面和行为，例如要求工具结果与页面卡片一致时，两边都查并确认一致。
-
-给每一项 `rubric` 一个结论，并附上证据出处，例如截图路径、导出的证据文件路径，或注明来源的会话记录摘要：
+- **界面类条目**（布局、视觉状态、弹窗、渲染内容、交互反馈）：实时页面和完整截图。
+- **行为类条目**（所选模型、执行过的工具及结果、权限决策、插件激活）：会话记录。
+- **交叉核对类条目**（工具结果必须与页面卡片一致）：两边都查并确认一致。
 
 | 结论 | 适用条件 |
 | --- | --- |
 | `pass` | 证据证实了该项 `rubric`。 |
 | `fail` | 证据与该项 `rubric` 相矛盾。 |
-| `unverified` | 所需证据缺失、读不到或含义不明。写明缺什么证据，交给用户判断。 |
+| `unverified` | 证据缺失、读不到或含义不明，注明缺什么证据交给用户判断。 |
 
+汇报里注明会话标识和来源（页面视图、HTTP 请求或日志）。
+
+<a id="cli"></a>
 ## 命令行参考
 
-当配置文件不在当前工作目录时，在子命令后传入 `--config <path>`，例如 `dsh-wpp list --config playground/playground.config.ts`。不传 `--config` 时，CLI 只在当前工作目录查找名为 `playground.config` 的配置模块，支持加载器识别的脚本或数据格式，不向父目录查找。配置里的相对路径（`runtime.stateDir`、`scenarios`、`profile.packages` 和挂载源路径）都相对于配置文件所在目录解析。
+配置查找与格式规则：
 
-用 `dsh-wpp list --json` 列出场景定义和已记录的工作实例。要列出所有目标，读取配置文件里的 `targets`。它返回的 `data` 包含：
-- `scenarios` 是 `[{ id, file, targets }]` 数组，其中 `targets` 是该场景允许的目标名称列表，`null` 表示允许配置里的所有目标。
-- `workers` 是从 `state.json` 读出的、此前已创建过的工作实例列表，每项含 `target`、`scenario`（值为 `null` 表示创建时没带 `--scenario`）、`status`（`preparing`、`running`、`stopped` 或 `failed`）、`url` 和宿主目录 `paths`。记录为 `running` 只代表上次检查时还在运行，容器之后可能已经退出。
+- 配置不在当前工作目录时，在子命令后传 `--config <path>`，除非项目现成的任务或脚本已经提供了它。
+- 不传 `--config` 时，CLI 只在当前工作目录查找 `playground.config`。
+- 配置和场景按上面说明写成带默认导出的脚本模块；`CONFIG` 报错会列出支持的脚本扩展名。
+- 校验会拒绝未知字段、非脚本后缀的场景匹配、重叠的 `files`/`assets` 目标路径、重复的挂载目标和未设置的 `${VAR}` 变量。
+- 保留文件（`cordis.patch.yml` 在 `dshHome`/`profileHome` 下、`package.json` 在 `profileHome` 下）通过 `profile.patch` 和 `profile.packages` 管理，不用 `files`/`assets` 直接写。
 
-| 命令 | 必填参数 | 可选参数 | 作用 | 成功时的 `data` |
-| --- | --- | --- | --- | --- |
-| `dsh-wpp skill` | 无 | `--zh`、`--json` | 打印技能文件路径，中文路径 `SKILL.zh.md` 需加 `--zh`。不需要配置和 Docker，不带 `--json` 时输出纯路径。 | `{ path }` |
-| `dsh-wpp doctor` | 无 | `--config`、`--json` | 检查 Node 版本、容器命令行工具、宿主 `dsh --version` 和工作实例镜像。不需要配置即可运行。 | `{ checks: [{ name, ok, detail }] }` |
-| `dsh-wpp image build` | 无 | `--config`、`--json` | 按宿主当前 DSH 版本构建镜像 `dsh-web-profile-playground:<host-dsh-version>-<arch>`。不需要配置即可运行。 | `{ image }` |
-| `dsh-wpp list` | 无 | `--config`、`--json` | 列出 `stateDir` 中匹配的场景和已记录的工作实例。 | `{ scenarios: [...], workers: [...] }` |
-| `dsh-wpp prepare` | `--target <name>` | `--scenario <id>`、`--reset`、`--port <1-65535>`、`--config`、`--json` | 校验输入、启动工作实例，最长等待 120 秒直到 HTTP 可访问。临时界面验证或手动预览时省略 `--scenario`。 | 见下方 `prepare` 的 `data` 表 |
-| `dsh-wpp stop` | `--target <name>` 或 `--all` | `--scenario <id>`、`--config`、`--json` | 停止并移除容器，磁盘文件保留。`--target` 与 `--all` 二选一传入。 | `{ stopped: [...] }` |
-
-输出与错误规则：
-
-- 带上 `--json` 时，标准输出是一行 JSON。成功返回 `{ "ok": true, ... }`，失败返回 `{ "ok": false, ... }` 并附带说明原因的 `error.code` 和 `error.message`，部分失败还会附带 `data`。只在不带 `--help` 和 `--version` 时把标准输出当 JSON 解析。
-
-| `error.code` | 退出码 | 含义与处理方法 |
-| --- | --- | --- |
-| `USAGE` | 1 | 命令参数有误，或者已加载的配置拒绝了这次请求，例如目标不存在、场景不允许在该目标上运行，或者实例已存在但没加 `--reset`。具体原因看 `error.message`，修正参数或与用户确认目标后再运行。 |
-| `CONFIG` | 1 | 配置文件、场景文件或 `state.json` 缺失或不合法，或者某项种子引用如插件包路径或 `${VAR}` 无法解析。从 `error.message` 找到具体的文件、字段和路径，修复原因或询问用户后再重新运行 `prepare`。`state.json` 损坏时即使加 `--reset` 也会原样保留该目录。把报错里的路径交给用户处理。 |
-| `ENVIRONMENT` | 2 | 容器命令行工具、宿主 `dsh`、工作实例镜像、profile 初始化或容器停止环节出错。先运行 `dsh-wpp doctor --json` 修好未通过的检查项再重试。 |
-| `START_FAILED` | 2 | 容器在输出网址前退出，或等待 HTTP 响应超时。查看 `web.log`（与 `stateFile` 同一目录）找出原因并汇报。 |
-| `INTERNAL` | 1 | 未预期的异常。把 `error.message` 和标准错误输出里的堆栈信息一起报告给用户。 |
-
-`prepare --json` 返回的 `data` 字段：
-
-| 字段 | 含义 |
+| 命令 | 作用 |
 | --- | --- |
-| `key` | 标识磁盘上该工作实例的短哈希，目录为 `<stateDir>/<key>/` |
-| `url` | 可访问的完整网址，附带访问令牌 |
-| `scenarioFile` | 场景文件的绝对路径，不带场景运行时为 `null`，即省略了 `--scenario` |
-| `dshHome`, `home`, `profileHome`, `workspace`, `documents` | 各预置目录在宿主机上的路径，依次对应工作实例的 DSH 数据根目录、容器操作系统家目录、`web` profile 目录、默认工作区和挂载的文档目录 |
-| `stateFile` | `state.json` 的宿主路径，同目录下有运行日志 `web.log` |
-| `warnings` | 从容器日志里尽力收集的启动警告行 |
-| `archiveDir` | 仅当 `--reset` 归档了旧实例目录时出现 |
+| `dsh-wpp skill [--zh] [--json]` | 打印随包技能文件路径（带 `--zh` 时打印 `SKILL.zh.md`），不需要配置或容器运行时。 |
+| `dsh-wpp doctor [--config <path>] [--json]` | 检查 Node、容器命令行、`dsh` 版本、镜像，以及（有配置时）静态 `config` 种子检查。 |
+| `dsh-wpp image build [--config <path>] [--json]` | 按宿主 `dsh --version` 构建工作实例镜像，不需要配置。 |
+| `dsh-wpp list --config <path> [--json]` | 列出匹配的场景和 `workers/` 下的工作实例及其状态、网址和宿主路径 `paths`。 |
+| `dsh-wpp prepare --target <name> [--scenario <id>] [--reset] [--port <n>] --config <path> [--json]` | 启动工作实例，返回 `slug`、`target`、`scenario`、`url`、各宿主目录、`stateFile`、`scenarioFile`、`warnings` 和可选的 `archiveDir`。 |
+| `dsh-wpp stop (--target <name> [--scenario <id>] \| --all) --config <path> [--json]` | 停止容器并保留磁盘文件；`--all` 部分失败时报错同时返回 `data.stopped`。 |
+| `dsh-wpp clean (--stopped \| --archived) --config <path> [--json]` | 删除已停止/失败的工作实例目录或归档桶目录，返回 `data.removed`。 |
+
+运行 `dsh-wpp <subcommand> --help` 查看参数写法与 `--json` 信封细节。带 `--json` 时标准输出为一行 JSON（`--help` 和 `--version` 仍为纯文本）：
+
+- 成功：`{ "ok": true, "command", "data" }`。
+- 失败：`{ "ok": false, "command", "error": { "code", "message" } }` 以及可选的 `data`。
+
+| `error.code` | 退出码 | 下一步处理 |
+| --- | --- | --- |
+| `USAGE` | 1 | 参数有误、目标或场景未知、实例已存在但未加 `--reset`、`slug` 属于另一个 `configFile`、锁被占用，或 `stop`/`clean` 组合不当。读取 `error.message` 后调整参数或询问用户。 |
+| `CONFIG` | 1 | 配置或场景脚本模块、`state.json` 加载或校验失败，或种子引用无法解析。按指出的字段、文件或变量修复，不确定时询问用户。 |
+| `ENVIRONMENT` | 2 | 容器命令行、宿主 `dsh`、镜像、profile 初始化或停止容器失败。运行 `doctor --json` 并修好失败的检查项。 |
+| `START_FAILED` | 2 | 容器在打印网址前退出或 HTTP 响应超时。读取 `web.log` 和容器日志。 |
+| `INTERNAL` | 1 | 未预期异常。报告 `error.message` 和标准错误堆栈。 |

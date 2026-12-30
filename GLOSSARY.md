@@ -18,12 +18,12 @@ _Avoid_: case, test, 测试用例, 用例
 
 **Target**:
 中文：目标
-一次运行使用的命名初始状态，由一组种子配置字段构成，例如安装插件前后的两个目标。
+一次运行使用的命名初始状态，由一组种子配置字段构成；不同目标可用于不同的插件包、环境变量或初始文件组合。
 _Avoid_: variant, environment, 变体, 环境矩阵
 
 **Worker**:
 中文：工作实例
-一个目标（可选叠加场景）运行起来的隔离 DSH `web` profile 实例。它在独立容器中运行，拥有自己的 `DSH_HOME`、系统家目录、工作区和访问 URL。
+一个目标（可选叠加场景）运行起来的隔离 DSH `web` profile 实例。它在独立容器中运行，拥有自己的 `DSH_HOME`、系统家目录、工作区和访问 URL。工作实例用可读的 `slug` 标识：无场景时取目标名，带场景时为 `<target>--<scenarioId>`，磁盘目录 `workers/<slug>/` 和容器名 `dsh-playground-<slug>` 与之对应。
 _Avoid_: 把 sandbox、container 当作本词的同义词；散文中不写英文小写 worker（代码符号或输出标签除外）
 
 **Verifying agent**:
@@ -43,7 +43,7 @@ _Avoid_: 自由预览, 手动测试模式
 
 **Archive**:
 中文：归档
-`--reset` 重建工作实例前移走旧实例全部文件的目录，用于保留证据。
+`--reset` 重建工作实例前移走旧实例全部文件的目录，按工作实例分桶存放在 `<stateDir>/archive/<slug>/` 下，用于保留证据。
 _Avoid_: backup, trash, 备份, 回收站
 
 **Seed**:
