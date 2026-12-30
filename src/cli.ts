@@ -76,7 +76,6 @@ function buildProgram(): Command {
       runSafely("doctor", async (opts) => {
         const json = opts.json === true;
         const config = await readConfig(opts, { optional: true });
-        const skillPath = skillFilePath();
         const checks: Check[] = [checkNodeVersion()];
         const command =
           config !== null ? config.runtime.containerCommand : [...DEFAULT_CONTAINER_COMMAND];
@@ -113,7 +112,7 @@ function buildProgram(): Command {
         const ok = checks.every((check) => check.ok);
         if (json) {
           if (ok) {
-            printJson({ ok: true, command: "doctor", data: { checks, skillPath } });
+            printJson({ ok: true, command: "doctor", data: { checks } });
           } else {
             const failed = checks
               .filter((check) => !check.ok)
@@ -123,16 +122,30 @@ function buildProgram(): Command {
               ok: false,
               command: "doctor",
               error: { code: "ENVIRONMENT", message: `environment checks failed: ${failed}` },
-              data: { checks, skillPath },
+              data: { checks },
             });
           }
         } else {
           for (const check of checks) {
             console.log(`${check.ok ? "ok" : "FAIL"} ${check.name}: ${check.detail}`);
           }
-          console.log(`skill ${skillPath}`);
         }
         if (!ok) process.exitCode = 2;
+      }),
+    ),
+  );
+
+  program.addCommand(
+    configureCommand(
+      new Command("skill")
+        .description("Print the bundled verification skill file path")
+        .option("--zh", "Print the Chinese translation (SKILL.zh.md) instead")
+        .option("--json", "Print one JSON line on stdout"),
+    ).action(
+      runSafely("skill", async (opts) => {
+        const path = skillFilePath(opts.zh === true ? "zh" : "en");
+        if (opts.json === true) printJson({ ok: true, command: "skill", data: { path } });
+        else console.log(path);
       }),
     ),
   );
@@ -163,7 +176,6 @@ function buildProgram(): Command {
         const config = await readConfig(opts);
         const scenarios = await loadScenarios(config);
         const states = listWorkerStates(config.runtime.stateDir);
-        const skillPath = skillFilePath();
         if (opts.json === true) {
           printJson({
             ok: true,
@@ -178,7 +190,6 @@ function buildProgram(): Command {
                 ...state,
                 paths: workerPaths(config.runtime.stateDir, state.key),
               })),
-              skillPath,
             },
           });
         } else {
@@ -187,7 +198,6 @@ function buildProgram(): Command {
           for (const state of states) {
             console.log(`worker ${state.key}\t${state.status}\t${state.url ?? ""}`);
           }
-          console.log(`skill ${skillPath}`);
         }
       }),
     ),
@@ -217,7 +227,6 @@ function buildProgram(): Command {
           reset: opts.reset === true,
           ...(hostPort === undefined ? {} : { hostPort }),
         });
-        const skillPath = skillFilePath();
         const data = {
           key: result.state.key,
           url: result.url,
@@ -228,7 +237,6 @@ function buildProgram(): Command {
           documents: result.paths.documents,
           stateFile: result.paths.stateFile,
           scenarioFile: result.scenarioFile,
-          skillPath,
           warnings: result.warnings,
           ...(result.archiveDir === undefined ? {} : { archiveDir: result.archiveDir }),
         };
@@ -240,7 +248,6 @@ function buildProgram(): Command {
           console.log(`  home ${data.home}`);
           console.log(`  profileHome ${data.profileHome}`);
           if (data.archiveDir !== undefined) console.log(`  archived ${data.archiveDir}`);
-          console.log(`skill ${skillPath}`);
           for (const warning of data.warnings) console.log(`warning ${warning}`);
         }
       }),
@@ -347,7 +354,7 @@ async function main(argv: string[]): Promise<void> {
   } catch (error) {
     if (error instanceof CommanderError && error.exitCode === 0) return;
     if (error instanceof CommanderError) {
-      const knownNames = ["doctor", "image", "list", "prepare", "stop"];
+      const knownNames = ["doctor", "image", "list", "prepare", "skill", "stop"];
       const first = argv.find((arg) => knownNames.includes(arg)) ?? CLI_BIN_NAME;
       const label = first === "image" && argv.includes("build") ? "image build" : first;
       const wantsJson = argv.includes("--json") || argv.includes("--json=true");

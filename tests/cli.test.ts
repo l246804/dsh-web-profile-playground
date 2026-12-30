@@ -147,10 +147,9 @@ describe("cli --json contract end to end", () => {
     expect(doctorJson.command).toBe("doctor");
     const doctorData = doctorJson.data as {
       checks: Array<{ name: string; ok: boolean }>;
-      skillPath: string;
     };
     expect(doctorData.checks.every((check) => check.ok)).toBe(true);
-    expect(existsSync(doctorData.skillPath)).toBe(true);
+    expect(doctorData).not.toHaveProperty("skillPath");
 
     const list = await runCli(dir, env, ["list", "--json"]);
     expect(list.status).toBe(0);
@@ -159,11 +158,10 @@ describe("cli --json contract end to end", () => {
     const listData = listJson.data as {
       scenarios: Array<{ id: string }>;
       workers: unknown[];
-      skillPath: string;
     };
     expect(listData.scenarios.map((scenario) => scenario.id)).toEqual(["demo"]);
     expect(listData.workers).toEqual([]);
-    expect(listData.skillPath).toBe(doctorData.skillPath);
+    expect(listData).not.toHaveProperty("skillPath");
 
     const server = createServer((_request, response) => {
       response.statusCode = 303;
@@ -194,7 +192,6 @@ describe("cli --json contract end to end", () => {
         documents: string;
         stateFile: string;
         scenarioFile: string | null;
-        skillPath: string;
         archiveDir?: string;
       };
       expect(data.url).toBe(`http://127.0.0.1:${port}/?token=abc`);
@@ -204,7 +201,7 @@ describe("cli --json contract end to end", () => {
       expect(existsSync(data.documents)).toBe(true);
       expect(existsSync(data.stateFile)).toBe(true);
       expect(data.scenarioFile).toBeNull();
-      expect(existsSync(data.skillPath)).toBe(true);
+      expect(data).not.toHaveProperty("skillPath");
       expect(data.archiveDir).toBeUndefined();
 
       const repeat = await runCli(dir, env, [
@@ -278,7 +275,43 @@ describe("cli --json contract end to end", () => {
     expect(badJson.command).toBe("doctor");
     expect((badJson.error as { code: string }).code).toBe("ENVIRONMENT");
     expect(Array.isArray((badJson.data as { checks: unknown[] }).checks)).toBe(true);
+    expect((badJson.data as Record<string, unknown>).skillPath).toBeUndefined();
   }, 30_000);
+
+  it("prints skill paths via the skill subcommand without config or containers", async () => {
+    const dir = tempDir();
+    const env = {
+      ...process.env,
+      PATH: `${join(dir, "no-such-bin")}:${process.env.PATH ?? ""}`,
+    };
+
+    const plain = await runCli(dir, env, ["skill"]);
+    expect(plain.status).toBe(0);
+    const enPath = plain.stdout.trim();
+    expect(enPath.endsWith("skills/dsh-web-profile-playground/SKILL.md")).toBe(true);
+    expect(existsSync(enPath)).toBe(true);
+    expect(plain.stderr).toBe("");
+
+    const zhPlain = await runCli(dir, env, ["skill", "--zh"]);
+    expect(zhPlain.status).toBe(0);
+    const zhPath = zhPlain.stdout.trim();
+    expect(zhPath.endsWith("skills/dsh-web-profile-playground/SKILL.zh.md")).toBe(true);
+    expect(existsSync(zhPath)).toBe(true);
+
+    const jsonRes = await runCli(dir, env, ["skill", "--json"]);
+    expect(jsonRes.status).toBe(0);
+    const parsed = oneJson(jsonRes.stdout);
+    expect(parsed.ok).toBe(true);
+    expect(parsed.command).toBe("skill");
+    expect((parsed.data as { path: string }).path).toBe(enPath);
+
+    const zhJson = await runCli(dir, env, ["skill", "--zh", "--json"]);
+    expect((oneJson(zhJson.stdout).data as { path: string }).path).toBe(zhPath);
+
+    const badFlag = await runCli(dir, env, ["skill", "--json", "--target", "dev"]);
+    expect(badFlag.status).toBe(1);
+    expect(oneJson(badFlag.stdout).error).toMatchObject({ code: "USAGE" });
+  }, 15_000);
 
   it("returns one USAGE JSON line on stdout for argument errors even with --json", async () => {
     const dir = tempDir();
