@@ -26,7 +26,7 @@
 node ../../dist/cli.mjs prepare --target unattended --scenario workspace-note
 ```
 
-如果是在已安装本包为开发依赖的其他项目中运行，把 `node ../../dist/cli.mjs` 换成 `pnpm exec dsh-playground`。由验证者按[验证技能](../../skills/dsh-web-profile-playground/SKILL.zh.md)驱动页面并对照 `rubric` 判定，完成后用 `stop` 停止工作实例。要跑 `settings-page` 就换成 `--scenario settings-page`。
+如果是在已安装本包为开发依赖的其他项目中运行，把 `node ../../dist/cli.mjs` 换成 `pnpm exec dsh-wpp`。由验证者按[验证技能](../../skills/dsh-web-profile-playground/SKILL.zh.md)驱动页面并对照 `rubric` 判定，完成后用 `stop` 停止工作实例。要跑 `settings-page` 就换成 `--scenario settings-page`。
 
 也可以把密钥写进 `$DSH_HOME/.env`：在目标的 `dshHome.files` 里加一条 `.env` 配置。DSH 会读取 `$DSH_HOME/.env` 作为凭据回退。不要在 `.env` 里写 `DSH_HOME`。
 

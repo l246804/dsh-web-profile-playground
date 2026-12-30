@@ -13,7 +13,7 @@
 
 ## 通用前提
 
-关于验证技能的获取与安装、`dsh-playground` 的调用方式，以及目标和场景确认规则，统一见根目录的[中文说明](../README.zh.md)与[验证技能](../skills/dsh-web-profile-playground/SKILL.zh.md)。本页只写在本源码仓库中跑示例的特有约定。
+关于验证技能的获取与安装、`dsh-wpp` 的调用方式，以及目标和场景确认规则，统一见根目录的[中文说明](../README.zh.md)与[验证技能](../skills/dsh-web-profile-playground/SKILL.zh.md)。本页只写在本源码仓库中跑示例的特有约定。
 
 - 宿主要求与根 README 一致：Node 满足 `engines.node`、有 `dsh` 命令（或设置 `DSH_BIN`）、有 Docker 兼容命令行工具。首次运行前在仓库根目录执行 `node dist/cli.mjs image build` 构建一次工作实例镜像。
 - 每次验证给实例分配独立的浏览器会话，并按验证技能完成启动、页面操作、取证和停止。
@@ -32,7 +32,7 @@ node ../../dist/cli.mjs <子命令> ...
 node dist/cli.mjs list --config examples/01-manual-preview/playground.config.ts
 ```
 
-如果是在你自己的项目里把 `dsh-web-profile-playground` 装成了开发依赖，则改用项目的包运行器执行，例如 `pnpm exec dsh-playground`。不要全局安装，也不要裸跑 `npx dsh-playground`，原因见根 README 的警告说明。
+如果是在你自己的项目里把 `dsh-web-profile-playground` 装成了开发依赖，则改用项目的包运行器执行，例如 `pnpm exec dsh-wpp`。并按根 README 的要求只装在项目内，不要全局安装。
 
 ### 示例配置自己读取的环境变量
 

@@ -23,7 +23,8 @@
     "url": "git+https://github.com/l246804/dsh-web-profile-playground.git"
   },
   "bin": {
-    "dsh-playground": "./dist/cli.mjs"
+    "dsh-web-profile-playground": "./dist/cli.mjs",
+    "dsh-wpp": "./dist/cli.mjs"
   },
   "files": [
     "dist",

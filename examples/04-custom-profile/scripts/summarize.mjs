@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Plugin/example-owned report script. Core never reads, runs or formats this report.
 // Reads sessions through the running worker's built-in session query HTTP API, so it is
-// independent of the Session storage format. Run it before `dsh-playground stop`.
-// Usage: dsh-playground prepare ... --json > prepare.json && node scripts/summarize.mjs prepare.json
+// independent of the Session storage format. Run it before `dsh-web-profile-playground stop`.
+// Usage: dsh-web-profile-playground prepare ... --json > prepare.json && node scripts/summarize.mjs prepare.json
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

@@ -20,7 +20,7 @@ vp run build
 node dist/cli.mjs image build
 ```
 
-In this repository use `node dist/cli.mjs <subcommand>` to run the built CLI, because the repository does not depend on itself and `pnpm exec dsh-playground` is not linked here.
+In this repository use `node dist/cli.mjs <subcommand>` to run the built CLI, because the repository does not depend on itself and `pnpm exec dsh-web-profile-playground` is not linked here.
 
 ## Check your change
 

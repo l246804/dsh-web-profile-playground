@@ -37,7 +37,7 @@
 
 > [!WARNING]
 > **仅限项目内安装，禁止全局安装。** 请用 `pnpm add -D dsh-web-profile-playground` 安装到项目里，不要使用 `npm install -g` 或 `pnpm add -g`。
-> 也不要在没安装本包的目录裸跑 `npx dsh-playground`：npm 上另有一个同名的无关包 `dsh-playground`，裸跑会下载并执行错误的程序。
+> 请作为开发依赖安装到项目里，不要全局安装，否则配置文件里的 `import` 会解析不到包。运行命令用 `pnpm exec dsh-wpp ...`（或完整名 `pnpm exec dsh-web-profile-playground ...`）确保执行的是本项目安装的版本。
 
 <a id="overview"></a>
 ## ✨ 概览
@@ -63,7 +63,7 @@
 安装完成后运行 `doctor` 可以自动检查以上全部依赖。
 
 > [!NOTE]
-> 下文统一用 `pnpm` 演示命令。用 `npm` 的项目按对应命令替换即可：`pnpm add -D` 换成 `npm install -D`，`pnpm exec` 换成 `npm exec --`。不要使用裸的 `npx dsh-playground`。
+> 下文统一用 `pnpm` 演示命令。用 `npm` 的项目按对应命令替换即可：`pnpm add -D` 换成 `npm install -D`，`pnpm exec` 换成 `npm exec --`。短别名 `dsh-wpp` 与完整名 `dsh-web-profile-playground` 指向同一个程序，可互换使用。
 
 ### 1. 安装并建立 `playground/` 目录
 
@@ -133,13 +133,13 @@ export default defineScenario({
 
 ```sh
 # 首次使用先构建一次镜像，镜像按宿主 dsh 版本命名，无需重复构建
-pnpm exec dsh-playground image build
+pnpm exec dsh-wpp image build
 
 # 检查环境与镜像是否就绪
-pnpm exec dsh-playground doctor --config playground/playground.config.ts --json
+pnpm exec dsh-wpp doctor --config playground/playground.config.ts --json
 
 # 在 clean 目标上启动纯界面手动预览
-pnpm exec dsh-playground prepare --target clean --config playground/playground.config.ts --json
+pnpm exec dsh-wpp prepare --target clean --config playground/playground.config.ts --json
 ```
 
 `local` 目标里写了 `${DEEPSEEK_API_KEY}`，所以在它上面执行任何 `prepare` 都要求宿主先设置这个变量，哪怕你不打算发模型消息。
@@ -149,17 +149,17 @@ pnpm exec dsh-playground prepare --target clean --config playground/playground.c
 ```sh
 cd playground
 export DEEPSEEK_API_KEY=... # 只有目标里写了 ${DEEPSEEK_API_KEY} 时才需要
-pnpm exec dsh-playground prepare --target local --json
+pnpm exec dsh-wpp prepare --target local --json
 ```
 
 浏览器打开返回的 `data.url` 即可操作。用完后停止：
 
 ```sh
 # 停止 clean 目标的手动预览
-pnpm exec dsh-playground stop --target clean --config playground/playground.config.ts
+pnpm exec dsh-wpp stop --target clean --config playground/playground.config.ts
 
 # 或在 playground/ 目录内一次停止这份配置启动的所有实例
-cd playground && pnpm exec dsh-playground stop --all
+cd playground && pnpm exec dsh-wpp stop --all
 ```
 
 重建已存在的实例需要加 `--reset`，旧目录会先移到 `.dsh-playground/archive/`。建议在项目 `.gitignore` 里忽略 `playground/.dsh-playground/` 和 `playground/.env`。
@@ -182,7 +182,7 @@ cd playground && pnpm exec dsh-playground stop --all
 场景已经定义好步骤和评分标准时，让智能体按技能跑场景即可。你也可以先手动启动实例：
 
 ```sh
-pnpm exec dsh-playground prepare --target local --scenario hello --config playground/playground.config.ts --json
+pnpm exec dsh-wpp prepare --target local --scenario hello --config playground/playground.config.ts --json
 ```
 
 智能体会读取返回的 `data.scenarioFile` 里的 `steps` 和 `rubric` 逐步执行。`rubric` 只由验证者掌握，不会发给被测会话。收集完页面截图和会话证据后，智能体逐项给出 `pass`、`fail` 或 `unverified` 判定结论，并在最后停止实例。
@@ -200,9 +200,9 @@ pnpm exec dsh-playground prepare --target local --scenario hello --config playgr
 | 方式 | 做法 | 适合场景 |
 | --- | --- | --- |
 | **通过 `skills` 工具安装** | 安装到项目的 `.agents/skills/` 目录。DSH 在项目根目录开启会话时会自动识别它为具名技能。 | 希望智能体按技能名称自动调用，无需每次指定路径。 |
-| **用 `read` 工具读取** | 运行 `pnpm exec dsh-playground skill` 拿到路径，让智能体用 `read` 工具读取该文件。 | 零安装、不往项目写技能目录，兼容各种智能体工具。 |
+| **用 `read` 工具读取** | 运行 `pnpm exec dsh-wpp skill` 拿到路径，让智能体用 `read` 工具读取该文件。 | 零安装、不往项目写技能目录，兼容各种智能体工具。 |
 
-使用 `read` 工具读取时，`dsh-playground skill` 默认输出英文版 `SKILL.md` 的路径，加 `--zh` 则输出中文译本 `SKILL.zh.md` 的路径。加 `--json` 可以把路径包装成 JSON 输出，不加 `--json` 就是纯路径文本。
+使用 `read` 工具读取时，`dsh-wpp skill` 默认输出英文版 `SKILL.md` 的路径，加 `--zh` 则输出中文译本 `SKILL.zh.md` 的路径。加 `--json` 可以把路径包装成 JSON 输出，不加 `--json` 就是纯路径文本。
 
 安装到项目技能目录时，在**项目根目录**执行以下命令，不要加 `-g`：
 
@@ -224,7 +224,7 @@ npx skills add l246804/dsh-web-profile-playground --skill dsh-web-profile-playgr
 如果希望项目里的智能体每次都记得遵循这份流程，可在项目 `AGENTS.md` 里加一行：
 
 ```md
-运行或检查演练场场景前，先调用 `dsh-web-profile-playground` 技能，或运行 `dsh-playground skill` 并用 read 工具读取输出文件。
+运行或检查演练场场景前，先调用 `dsh-web-profile-playground` 技能，或运行 `dsh-wpp skill` 并用 read 工具读取输出文件。
 ```
 
 <a id="configuration"></a>
@@ -312,7 +312,7 @@ npx skills add l246804/dsh-web-profile-playground --skill dsh-web-profile-playgr
 | 命令 | 必填参数 | 可选参数 | 作用 | `data` 内容 |
 | --- | --- | --- | --- | --- |
 | `doctor` | 无 | `--config` | 检查 Node 版本、容器命令行工具、宿主 `dsh --version` 以及镜像状态。没有配置文件也能运行，此时默认使用 `["docker"]`。当容器命令与 `dsh` 版本均读取成功时才会追加 `image` 检查项。 | `{ checks: [{ name, ok, detail }] }` |
-| `image build` | 无 | `--config` | 按宿主 DSH 版本与机器架构构建镜像 `dsh-playground:<版本>-<架构>`。没有配置文件也能运行。 | `{ image }` |
+| `image build` | 无 | `--config` | 按宿主 DSH 版本与机器架构构建镜像 `dsh-web-profile-playground:<版本>-<架构>`。没有配置文件也能运行。 | `{ image }` |
 | `skill` | 无 | `--zh`、`--json` | 打印随包验证技能的路径，默认打印英文 `SKILL.md`，加 `--zh` 打印 `SKILL.zh.md`。不需要配置文件也不会启动 Docker，不带 `--json` 时只输出纯路径文本。 | `{ path }` |
 | `list` | 无 | `--config` | 列出匹配到的场景和 `stateDir` 下已记录的工作实例，不返回配置文件里的目标列表。 | `{ scenarios: [{ id, file, targets }], workers: [...] }` |
 | `prepare` | `--target <名称>` | `--scenario <id>`、`--reset`、`--port <1-65535>`、`--config` | 先校验种子配置，再启动实例并最长等待 120 秒直到网址可访问。省略 `--scenario` 用于手动预览或临时界面验证，已存在的实例需加 `--reset` 重建。 | 见下方 `prepare` 返回字段 |
@@ -366,7 +366,7 @@ npx skills add l246804/dsh-web-profile-playground --skill dsh-web-profile-playgr
   - **`bridge` 桥接网络**：默认模式。容器 `8080` 端口映射到宿主的 `127.0.0.1:<宿主端口>`，并添加 `host.docker.internal` 指向宿主机。容器里要访问宿主机上的模型网关时写 `http://host.docker.internal:<端口>/v1`，因为容器里的 `127.0.0.1` 指向容器自身而不是宿主机。
   - **`host` 主机网络**：直接使用宿主机网络，`127.0.0.1` 直接指向宿主机。
 - **Docker、Podman 与 nerdctl**：Docker 经过完整的端到端测试。Podman 和 nerdctl 可以通过 `runtime.containerCommand` 指定，但非 root 模式下的用户 ID 映射和部分参数与 Docker 不同，建议先运行 `doctor` 并试跑一个最简单的目标。
-- **DSH 版本兼容**：`package.json` 中的 `engines.dsh` 只是开发与测试基线的声明，运行时不会拦截其他版本。镜像始终按宿主 `dsh --version` 的实际版本构建。在宿主机升级 `dsh` 后，重新运行一次 `pnpm exec dsh-playground image build` 并试跑一个简单场景确认兼容性即可。
+- **DSH 版本兼容**：`package.json` 中的 `engines.dsh` 只是开发与测试基线的声明，运行时不会拦截其他版本。镜像始终按宿主 `dsh --version` 的实际版本构建。在宿主机升级 `dsh` 后，重新运行一次 `pnpm exec dsh-wpp image build` 并试跑一个简单场景确认兼容性即可。
 
 ## 🔗 友情链接
 

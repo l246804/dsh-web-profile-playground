@@ -1,4 +1,4 @@
-# Playground worker image. It must run the host DSH version; dsh-playground image
+# Playground worker image. It must run the host DSH version; dsh-web-profile-playground image
 # build passes it as a build argument. pnpm is installed from npm directly so it
 # works in a read-only, non-root container without corepack downloads.
 FROM node:24-slim

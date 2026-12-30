@@ -4,7 +4,7 @@
 
 本包为插件验证准备隔离的 DSH `web` profile 工作实例。已记录的设计决策见 [docs/adr/](./adr/)、[0001 共享的种子配置与 patch 层](./adr/0001-shared-seed-and-patch-layers.zh.md) 和 [0002 四个互不相同且共用同一文件结构的种子根目录](./adr/0002-four-seed-roots.zh.md)。术语定义见 [GLOSSARY.md](../GLOSSARY.md)。
 
-整个仓库是一个 Vite+ 包。`src/` 存放实现，`tests/` 存放测试，仓库根目录存放配置（`package.json`、`vite.config.ts`、`tsconfig.json`、`bump.config.ts`）。`src/index.ts` 是库的入口，`src/cli.ts` 是 `dsh-playground` 的 bin。可运行的示例位于 [examples/](../examples/README.zh.md)。
+整个仓库是一个 Vite+ 包。`src/` 存放实现，`tests/` 存放测试，仓库根目录存放配置（`package.json`、`vite.config.ts`、`tsconfig.json`、`bump.config.ts`）。`src/index.ts` 是库的入口，`src/cli.ts` 是主名 `dsh-web-profile-playground`（别名 `dsh-wpp`）的 bin。可运行的示例位于 [examples/](../examples/README.zh.md)。
 
 CLI 命令列表、选项、JSON 信封、退出码、`data` 字段和配置字段规则集中记录在 [README.zh.md](../README.zh.md#cli-contract) 和 [README.zh.md](../README.zh.md#configuration)。本文描述内部边界和运行时机制。
 
@@ -90,7 +90,7 @@ loadPlaygroundConfig (zod strict schema + seed path rules)
 
 ## 镜像与生命周期
 
-`dsh-playground image build` 从 `docker/` 构建镜像（路径相对 `image.ts` 或其打包后的 chunk 解析），tag 为 `dsh-playground:<host-dsh-version>-<arch>`（`x64` 用 `amd64`，`arm64` 用 `arm64`），构建参数为 `DSH_VERSION`。基础镜像是 `node:24-slim`；Dockerfile 用 npm 全局安装 `pnpm`（`PNPM_VERSION` 参数，默认 `12.15.0`）和 `@deepseek-ai/dsh`，把 `docker/entrypoint.sh` 复制到 `/usr/local/bin/dsh-web-entrypoint` 并把它设为 `ENTRYPOINT`。
+`dsh-web-profile-playground image build` 从 `docker/` 构建镜像（路径相对 `image.ts` 或其打包后的 chunk 解析），tag 为 `dsh-web-profile-playground:<host-dsh-version>-<arch>`（`x64` 用 `amd64`，`arm64` 用 `arm64`），构建参数为 `DSH_VERSION`。基础镜像是 `node:24-slim`；Dockerfile 用 npm 全局安装 `pnpm`（`PNPM_VERSION` 参数，默认 `12.15.0`）和 `@deepseek-ai/dsh`，把 `docker/entrypoint.sh` 复制到 `/usr/local/bin/dsh-web-entrypoint` 并把它设为 `ENTRYPOINT`。
 
 `entrypoint.sh` 导出 `DSH_HOME`、`HOME`、`XDG_RUNTIME_DIR`、`TMPDIR`、`DSH_PORT`，把绑定主机解析为 `DSH_HOST` 或 `hostname -I` 给出的第一个非回环 IP，并 `exec` `dsh web --port "$DSH_PORT" --host "$host" --no-open "$@"`。
 

@@ -37,7 +37,7 @@
 
 > [!WARNING]
 > **Local project use only. Never install globally.** Install with `pnpm add -D dsh-web-profile-playground` into your project instead of `npm install -g` or `pnpm add -g`.
-> Do not run bare `npx dsh-playground` in a directory without this package installed: npm hosts an unrelated package named `dsh-playground`, so `npx` would download and run the wrong program.
+> Install locally as a devDependency (`pnpm add -D dsh-web-profile-playground`); global installs break imports in `playground.config.ts`. Use `pnpm exec dsh-wpp ...` (or `pnpm exec dsh-web-profile-playground ...`) so commands run the local version.
 
 <a id="overview"></a>
 ## ✨ Overview
@@ -63,7 +63,7 @@
 Run `doctor` after installing the package to check all three automatically.
 
 > [!NOTE]
-> Examples below use `pnpm`. If your project uses `npm`, substitute your package manager commands (`npm install -D` for `pnpm add -D`, and `npm exec --` for `pnpm exec`). Never use bare `npx dsh-playground`.
+> Examples below use `pnpm`. If your project uses `npm`, substitute your package manager commands (`npm install -D` for `pnpm add -D`, and `npm exec --` for `pnpm exec`). You can also call `dsh-web-profile-playground` (full name) or `dsh-wpp` (short alias); both run the exact same binary.
 
 ### 1. Install and create `playground/`
 
@@ -133,13 +133,13 @@ Run from your project root:
 
 ```sh
 # Build the worker image once for your host dsh version (re-run only after upgrading dsh)
-pnpm exec dsh-playground image build
+pnpm exec dsh-wpp image build
 
 # Check environment and image readiness
-pnpm exec dsh-playground doctor --config playground/playground.config.ts --json
+pnpm exec dsh-wpp doctor --config playground/playground.config.ts --json
 
 # Start a manual preview on the clean target (pure UI)
-pnpm exec dsh-playground prepare --target clean --config playground/playground.config.ts --json
+pnpm exec dsh-wpp prepare --target clean --config playground/playground.config.ts --json
 ```
 
 The `local` target references `${DEEPSEEK_API_KEY}`, so `prepare` on it always needs that variable set on the host even if you only click around the UI.
@@ -149,17 +149,17 @@ Or `cd` into `playground/` and omit `--config`:
 ```sh
 cd playground
 export DEEPSEEK_API_KEY=... # needed only when a target references ${DEEPSEEK_API_KEY}
-pnpm exec dsh-playground prepare --target local --json
+pnpm exec dsh-wpp prepare --target local --json
 ```
 
 Open the returned `data.url` in your browser. Stop it when you are done:
 
 ```sh
 # Stop the manual preview on target clean
-pnpm exec dsh-playground stop --target clean --config playground/playground.config.ts
+pnpm exec dsh-wpp stop --target clean --config playground/playground.config.ts
 
 # Or stop every worker of this config from inside playground/
-cd playground && pnpm exec dsh-playground stop --all
+cd playground && pnpm exec dsh-wpp stop --all
 ```
 
 Rebuilding an existing worker requires `--reset` (the old directory is moved into `.dsh-playground/archive/` first). Add `playground/.dsh-playground/` and `playground/.env` to your project's `.gitignore`.
@@ -183,7 +183,7 @@ The agent opens the worker in its own browser session, checks each item, takes c
 When scenarios already define steps and criteria, run them via an agent or follow the skill:
 
 ```sh
-pnpm exec dsh-playground prepare --target local --scenario hello --config playground/playground.config.ts --json
+pnpm exec dsh-wpp prepare --target local --scenario hello --config playground/playground.config.ts --json
 ```
 
 An agent following the skill reads `steps` and `rubric` from `data.scenarioFile` and executes the steps in order (`rubric` stays with the verifier and is never sent to the session under test). It collects page screenshots and session evidence, gives each item a `pass`, `fail` or `unverified` verdict, and stops the worker afterwards.
@@ -201,7 +201,7 @@ There are two ways to give the skill to an agent in your project:
 | Method | How to use it | Best for |
 | --- | --- | --- |
 | **Install with `skills`** (recommended) | Use the [`skills` CLI](https://www.npmjs.com/package/skills) to install into `.agents/skills/`. DSH discovers it as a named skill when you start a session in the project root. | Agents that should invoke the skill by name automatically. |
-| **Read with a read tool** | Run `pnpm exec dsh-playground skill` to print its path (`--zh` for the Chinese file, `--json` for JSON output) and let the agent read it. | Zero installation into skill directories; works with any agent harness. |
+| **Read with a read tool** | Run `pnpm exec dsh-wpp skill` to print its path (`--zh` for the Chinese file, `--json` for JSON output) and let the agent read it. | Zero installation into skill directories; works with any agent harness. |
 
 Commands to install into project skills (run from your **project root**, never with `-g`):
 
@@ -218,12 +218,12 @@ npx skills add l246804/dsh-web-profile-playground --skill dsh-web-profile-playgr
 Three things to know:
 - After upgrading `dsh-web-profile-playground`, re-run `skills sync --copy -y` to refresh the files.
 - Never pass `-g` to `skills add`, because `-g` installs outside the project. Keep `-a universal` so only `.agents/skills/` is written.
-- Do not copy files manually out of `node_modules`. A manual copy never updates when you upgrade the package and drifts out of sync with the CLI. `dsh-playground skill` is the clean way to locate the bundled file.
+- Do not copy files manually out of `node_modules`. A manual copy never updates when you upgrade the package and drifts out of sync with the CLI. `dsh-wpp skill` is the clean way to locate the bundled file.
 
 To remind an agent in your project to always use it, add one line to the project's `AGENTS.md`:
 
 ```md
-Before running or checking playground scenarios, invoke the `dsh-web-profile-playground` skill (or run `dsh-playground skill` and read the output file with a read tool).
+Before running or checking playground scenarios, invoke the `dsh-web-profile-playground` skill (or run `dsh-wpp skill` and read the output file with a read tool).
 ```
 
 <a id="configuration"></a>
@@ -310,7 +310,7 @@ If a worker's `state.json` is corrupt and cannot be parsed, the playground never
 | Command | Required | Optional | What it does | `data` on success |
 | --- | --- | --- | --- | --- |
 | `doctor` | — | `--config` | Checks Node (`engines.node`), container CLI, host `dsh --version` and image readiness. Works without a config (defaults to `["docker"]`). The `image` check runs only when both container CLI and `dsh --version` succeed. | `{ checks: [{ name, ok, detail }] }` |
-| `image build` | — | `--config` | Builds image `dsh-playground:<host-dsh-version>-<arch>`. Works without a config. | `{ image }` |
+| `image build` | — | `--config` | Builds image `dsh-web-profile-playground:<host-dsh-version>-<arch>`. Works without a config. | `{ image }` |
 | `skill` | — | `--zh`, `--json` | Prints the bundled skill path (`SKILL.md` by default, `SKILL.zh.md` with `--zh`). No config or Docker needed. Prints plain path without `--json`. | `{ path }` |
 | `list` | — | `--config` | Lists matched scenarios and recorded workers in `stateDir` (does not list config `targets` keys). | `{ scenarios: [{ id, file, targets }], workers: [...] }` |
 | `prepare` | `--target <name>` | `--scenario <id>`, `--reset`, `--port <1-65535>`, `--config` | Validates seeds, starts a worker, and waits up to 120s for HTTP. Omit `--scenario` for ad-hoc UI checks or manual preview. Existing workers need `--reset`. | See `prepare` fields below |
@@ -364,7 +364,7 @@ Four complete, runnable projects live under the [Examples overview](./examples/R
   - `bridge` (default): maps container port `8080` to `127.0.0.1:<hostPort>` and adds `host.docker.internal` pointing to the host. To reach a model gateway running on your host from a container, use `http://host.docker.internal:<port>/v1` (`127.0.0.1` inside a container is the container itself).
   - `host`: uses host networking, so `127.0.0.1` points directly to the host.
 - **Docker, Podman, and nerdctl**: Docker is tested end to end. Podman and nerdctl can be set in `runtime.containerCommand`, though Rootless UID mapping and flags differ from Docker; run `doctor` and try a minimal target first.
-- **DSH version compatibility**: `engines.dsh` in `package.json` records the baseline version used for development and testing; it is not a runtime gate. Images are always built for host `dsh --version`. After upgrading host `dsh`, run `pnpm exec dsh-playground image build` once and run a simple scenario to confirm compatibility.
+- **DSH version compatibility**: `engines.dsh` in `package.json` records the baseline version used for development and testing; it is not a runtime gate. Images are always built for host `dsh --version`. After upgrading host `dsh`, run `pnpm exec dsh-wpp image build` once and run a simple scenario to confirm compatibility.
 
 ## 🔗 Friendly links
 

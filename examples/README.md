@@ -13,7 +13,7 @@ Four runnable example projects live here, one per use case. Each subdirectory is
 
 ## Common prerequisites
 
-How to use the verification skill, install it into `.agents/skills/`, invoke `dsh-playground`, and handle target or scenario confirmation is documented in the root [README](../README.md) and the [verification skill](../skills/dsh-web-profile-playground/SKILL.md). This page only covers conventions specific to running the examples in this source repository.
+How to use the verification skill, install it into `.agents/skills/`, invoke `dsh-wpp`, and handle target or scenario confirmation is documented in the root [README](../README.md) and the [verification skill](../skills/dsh-web-profile-playground/SKILL.md). This page only covers conventions specific to running the examples in this source repository.
 
 - Host requirements match the root README: Node satisfying `engines.node`, `dsh` on `PATH` (or `DSH_BIN`), and a Docker-compatible CLI. Build the worker image once from the repository root with `node dist/cli.mjs image build` before running examples.
 - Give each example run its own browser session and follow the verification skill to prepare, drive, collect evidence and stop workers.
@@ -32,7 +32,7 @@ From the repository root, point `--config` at the example's config file (pass `-
 node dist/cli.mjs list --config examples/01-manual-preview/playground.config.ts
 ```
 
-If you installed `dsh-web-profile-playground` as a dev dependency in your own project, use your package runner such as `pnpm exec dsh-playground` instead. Avoid bare `npx dsh-playground` and global installs, as explained in the root README.
+If you installed `dsh-web-profile-playground` as a dev dependency in your own project, use your package runner such as `pnpm exec dsh-wpp` instead. Follow the root README's rule to install locally as a devDependency rather than globally.
 
 ### Environment variables the example configs read
 

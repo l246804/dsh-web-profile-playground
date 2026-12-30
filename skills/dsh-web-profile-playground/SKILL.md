@@ -9,7 +9,7 @@ description: Run isolated DeepSeek Harness web profile workers and verify plugin
 
 Run DeepSeek Harness (`dsh`) `web` profiles in isolated Docker containers to test plugins without affecting the DSH environment installed on the host. Each worker runs in its own container with its own home, workspace and URL.
 
-Commands below use `dsh-playground` for the playground CLI. Run it with your project's package runner (for example `pnpm exec dsh-playground ...`) in the project that has `dsh-web-profile-playground` installed. Never run bare `npx dsh-playground`, which downloads an unrelated npm package.
+Commands below use `dsh-wpp`, the short alias for the `dsh-web-profile-playground` binary; both names run the exact same CLI. Invoke it through the project package runner such as `pnpm exec dsh-wpp ...` in the project that has `dsh-web-profile-playground` installed so it runs the version installed in that project.
 
 Core concepts:
 
@@ -31,12 +31,12 @@ If no config file exists or `targets` is empty, tell the user and ask what targe
 
 ## Workflow
 
-1. **Check targets and environment.** Find the config file (from the user, or `playground.config.*` in the current directory) and check its `targets` for the target name you will use. Run `dsh-playground doctor --json` (with `--config <path>` if needed). If `doctor` fails only on `image` (worker image missing or version mismatch), run `dsh-playground image build --json`, then run `doctor --json` again.
+1. **Check targets and environment.** Find the config file (from the user, or `playground.config.*` in the current directory) and check its `targets` for the target name you will use. Run `dsh-wpp doctor --json` (with `--config <path>` if needed). If `doctor` fails only on `image` (worker image missing or version mismatch), run `dsh-wpp image build --json`, then run `doctor --json` again.
    Done when the target name exists in `targets` and `doctor` exits 0 with `ok: true` and every item in `data.checks` has `ok: true`. If `doctor` fails, report `error.message` and, when `data` is present, also report failed entries in `data.checks` instead of starting a worker.
 
 2. **Start a worker.** Run `prepare` for the mode you chose:
-   - Scenario run: `dsh-playground prepare --target <name> --scenario <id> --json`
-   - Ad-hoc UI verification or manual preview: `dsh-playground prepare --target <name> --json`
+   - Scenario run: `dsh-wpp prepare --target <name> --scenario <id> --json`
+   - Ad-hoc UI verification or manual preview: `dsh-wpp prepare --target <name> --json`
 
    Parse the single JSON line on stdout. Record `data.key`, `data.url`, `data.stateFile` and `data.scenarioFile`. If `prepare` reports the worker already exists, collect evidence from the running worker or ask the user first, then rerun the same `prepare` with `--reset` (which moves the old worker directory to `<stateDir>/archive/`).
    Done when `prepare` exits 0 with `ok: true` and `data.url` answers an HTTP request. Read `data.warnings` for plugin activation or config errors. Warnings are best-effort, so an empty list does not prove every patch applied. Fix reported problems and rebuild with `--reset` before verifying behavior.
@@ -48,28 +48,28 @@ If no config file exists or `targets` is empty, tell the user and ask what targe
    Done when every scenario `rubric` item has a verdict and evidence pointer (or, for ad-hoc checks and previews, you have handed results to the user), and you have personally inspected every screenshot.
 
 5. **Stop the worker.** Close your browser session first, then stop the worker:
-   - Scenario worker: `dsh-playground stop --target <name> --scenario <id>`
-   - Worker started without a scenario: `dsh-playground stop --target <name>` (omitting `--scenario` stops only the worker without a scenario; scenario workers on the same target keep running)
-   - Every worker recorded in `stateDir` (shared by configs using the same state directory): `dsh-playground stop --all`
+   - Scenario worker: `dsh-wpp stop --target <name> --scenario <id>`
+   - Worker started without a scenario: `dsh-wpp stop --target <name>` (omitting `--scenario` stops only the worker without a scenario; scenario workers on the same target keep running)
+   - Every worker recorded in `stateDir` (shared by configs using the same state directory): `dsh-wpp stop --all`
 
-   Done when `stop` exits 0 and `dsh-playground list --json` reports `status: "stopped"` for those workers. Stopping keeps all files on disk for later inspection.
+   Done when `stop` exits 0 and `dsh-wpp list --json` reports `status: "stopped"` for those workers. Stopping keeps all files on disk for later inspection.
 
 ## CLI reference
 
-Pass `--config <path>` after the subcommand when the config file is not in your current working directory, for example `dsh-playground list --config playground/playground.config.ts`. Without `--config`, the CLI looks only in the current working directory for a config module named `playground.config` (script or data formats supported by the loader) and does not search parent directories. Relative paths inside the config (such as `stateDir`, `scenarios`, `profile.packages` and mount sources) resolve relative to the config file's directory.
+Pass `--config <path>` after the subcommand when the config file is not in your current working directory, for example `dsh-wpp list --config playground/playground.config.ts`. Without `--config`, the CLI looks only in the current working directory for a config module named `playground.config` (script or data formats supported by the loader) and does not search parent directories. Relative paths inside the config (such as `stateDir`, `scenarios`, `profile.packages` and mount sources) resolve relative to the config file's directory.
 
-Use `dsh-playground list --json` to see scenario definitions and recorded workers, not to enumerate config targets. In its `data`:
+Use `dsh-wpp list --json` to see scenario definitions and recorded workers, not to enumerate config targets. In its `data`:
 - `scenarios` is `[{ id, file, targets }]`, where `targets` is the scenario's allowed target names (`null` means all config targets are allowed).
 - `workers` lists previously prepared workers from `state.json` with `target`, `scenario` (`null` for a run without `--scenario`), `status` (`preparing`, `running`, `stopped` or `failed`), `url`, and host `paths`. A recorded `running` status means it was running when last checked; the container may have exited since then.
 
 | Command | Required | Optional | Purpose | `data` on success |
 | --- | --- | --- | --- | --- |
-| `dsh-playground skill` | none | `--zh`, `--json` | Print the skill file path (`SKILL.zh.md` with `--zh`). Needs no config and no Docker. Plain path without `--json`. | `{ path }` |
-| `dsh-playground doctor` | none | `--config`, `--json` | Check Node version, container CLI, host `dsh --version` and worker image. Works without a config. | `{ checks: [{ name, ok, detail }] }` |
-| `dsh-playground image build` | none | `--config`, `--json` | Build image `dsh-playground:<host-dsh-version>-<arch>` for your host DSH version. Works without a config. | `{ image }` |
-| `dsh-playground list` | none | `--config`, `--json` | List matched scenarios and recorded workers in `stateDir`. | `{ scenarios: [...], workers: [...] }` |
-| `dsh-playground prepare` | `--target <name>` | `--scenario <id>`, `--reset`, `--port <1-65535>`, `--config`, `--json` | Validate inputs, start a worker and wait up to 120s for HTTP. Omit `--scenario` for ad-hoc UI verification or a manual preview. | See `prepare` `data` table below |
-| `dsh-playground stop` | `--target <name>` or `--all` | `--scenario <id>`, `--config`, `--json` | Stop and remove container(s), keep files on disk. `--all` and `--target` cannot be combined. | `{ stopped: [...] }` |
+| `dsh-wpp skill` | none | `--zh`, `--json` | Print the skill file path (`SKILL.zh.md` with `--zh`). Needs no config and no Docker. Plain path without `--json`. | `{ path }` |
+| `dsh-wpp doctor` | none | `--config`, `--json` | Check Node version, container CLI, host `dsh --version` and worker image. Works without a config. | `{ checks: [{ name, ok, detail }] }` |
+| `dsh-wpp image build` | none | `--config`, `--json` | Build image `dsh-web-profile-playground:<host-dsh-version>-<arch>` for your host DSH version. Works without a config. | `{ image }` |
+| `dsh-wpp list` | none | `--config`, `--json` | List matched scenarios and recorded workers in `stateDir`. | `{ scenarios: [...], workers: [...] }` |
+| `dsh-wpp prepare` | `--target <name>` | `--scenario <id>`, `--reset`, `--port <1-65535>`, `--config`, `--json` | Validate inputs, start a worker and wait up to 120s for HTTP. Omit `--scenario` for ad-hoc UI verification or a manual preview. | See `prepare` `data` table below |
+| `dsh-wpp stop` | `--target <name>` or `--all` | `--scenario <id>`, `--config`, `--json` | Stop and remove container(s), keep files on disk. `--all` and `--target` cannot be combined. | `{ stopped: [...] }` |
 
 Output and error rules:
 - With `--json`, stdout is always one JSON line. Success reports `{ "ok": true, ... }`; failure reports `{ "ok": false, ... }` with `error.code` and `error.message` explaining why, and some failures also attach details in `data`. Do not pass `--help` together with `--json` when parsing JSON.

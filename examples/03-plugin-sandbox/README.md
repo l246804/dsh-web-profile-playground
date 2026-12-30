@@ -22,7 +22,7 @@ node scripts/pack-plugin.mjs
 node ../../dist/cli.mjs prepare --target withPlugin --scenario plugin-installed
 ```
 
-In a separate project that depends on this package, use `pnpm exec dsh-playground` in place of `node ../../dist/cli.mjs`. To compare with the `baseline` target without the plugin, run `prepare --target baseline` without `--scenario` as a manual preview. Stop workers with `stop` when finished. Generated `vendor/*.tgz` files and `.dsh-playground/` are listed in this directory's `.gitignore`.
+In a separate project that depends on this package, use `pnpm exec dsh-wpp` in place of `node ../../dist/cli.mjs`. To compare with the `baseline` target without the plugin, run `prepare --target baseline` without `--scenario` as a manual preview. Stop workers with `stop` when finished. Generated `vendor/*.tgz` files and `.dsh-playground/` are listed in this directory's `.gitignore`.
 
 ## Install a plugin from the running page
 

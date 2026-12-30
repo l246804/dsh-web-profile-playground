@@ -26,7 +26,7 @@ Prepare a model key in this directory first with `export DEEPSEEK_API_KEY=...`, 
 node ../../dist/cli.mjs prepare --target unattended --scenario workspace-note
 ```
 
-In a separate project that depends on this package, use `pnpm exec dsh-playground` in place of `node ../../dist/cli.mjs`. Let the verifying agent drive the page and judge against `rubric` by following the [verification skill](../../skills/dsh-web-profile-playground/SKILL.md), then stop the worker with `stop`. To run `settings-page` instead, pass `--scenario settings-page`.
+In a separate project that depends on this package, use `pnpm exec dsh-wpp` in place of `node ../../dist/cli.mjs`. Let the verifying agent drive the page and judge against `rubric` by following the [verification skill](../../skills/dsh-web-profile-playground/SKILL.md), then stop the worker with `stop`. To run `settings-page` instead, pass `--scenario settings-page`.
 
 You can also write the key to `$DSH_HOME/.env` by adding a `.env` entry to the target's `dshHome.files`. DSH reads `$DSH_HOME/.env` as a credential fallback. Do not put `DSH_HOME` in `.env`.
 

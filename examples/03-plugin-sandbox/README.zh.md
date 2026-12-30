@@ -22,7 +22,7 @@ node scripts/pack-plugin.mjs
 node ../../dist/cli.mjs prepare --target withPlugin --scenario plugin-installed
 ```
 
-如果是在已安装本包为开发依赖的其他项目中运行，把 `node ../../dist/cli.mjs` 换成 `pnpm exec dsh-playground`。要对比不装插件的 `baseline` 目标，不带 `--scenario` 执行 `prepare --target baseline` 做手动预览即可。用完后用 `stop` 停止工作实例。生成的 `vendor/*.tgz` 和 `.dsh-playground/` 已写入本目录的 `.gitignore`。
+如果是在已安装本包为开发依赖的其他项目中运行，把 `node ../../dist/cli.mjs` 换成 `pnpm exec dsh-wpp`。要对比不装插件的 `baseline` 目标，不带 `--scenario` 执行 `prepare --target baseline` 做手动预览即可。用完后用 `stop` 停止工作实例。生成的 `vendor/*.tgz` 和 `.dsh-playground/` 已写入本目录的 `.gitignore`。
 
 ## 在运行中的页面安装插件
 

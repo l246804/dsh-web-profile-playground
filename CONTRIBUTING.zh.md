@@ -20,7 +20,7 @@ vp run build
 node dist/cli.mjs image build
 ```
 
-在本仓库里请用 `node dist/cli.mjs <子命令>` 运行构建好的命令行工具。因为仓库自身不依赖自己，这里并没有链接 `pnpm exec dsh-playground`。
+在本仓库里请用 `node dist/cli.mjs <子命令>` 运行构建好的命令行工具。因为仓库自身不依赖自己，这里并没有链接 `pnpm exec dsh-web-profile-playground`。
 
 ## 提交前自检
 

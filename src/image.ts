@@ -64,17 +64,18 @@ async function imagePnpmVersion(containerCommand: string[], tag: string): Promis
 export async function imageProblems(containerCommand: string[], version = ""): Promise<string[]> {
   const resolvedVersion = version || (await dshVersion());
   const tag = imageTag(resolvedVersion);
+  const buildHint = `run ${CLI_BIN_NAME} image build`;
   if (!(await imageExists(containerCommand, tag))) {
-    return [`playground image ${tag} is missing; run dsh-playground image build`];
+    return [`playground image ${tag} is missing; ${buildHint}`];
   }
   const actual = await imageVersion(containerCommand, tag);
   if (actual !== resolvedVersion) {
     return [
-      `playground image ${tag} runs dsh ${actual ?? "unknown"}, host runs ${resolvedVersion}; run dsh-playground image build`,
+      `playground image ${tag} runs dsh ${actual ?? "unknown"}, host runs ${resolvedVersion}; ${buildHint}`,
     ];
   }
   if ((await imagePnpmVersion(containerCommand, tag)) === null) {
-    return [`playground image ${tag} has no usable pnpm; run dsh-playground image build`];
+    return [`playground image ${tag} has no usable pnpm; ${buildHint}`];
   }
   return [];
 }

@@ -338,7 +338,7 @@ describe("cli --json contract end to end", () => {
     const dir = tempDir();
     const result = await runCli(dir, process.env, ["list", "--help"]);
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain("Usage: dsh-playground list");
+    expect(result.stdout).toContain("Usage: dsh-web-profile-playground list");
     const rootHelp = await runCli(dir, process.env, ["--help"]);
     expect(rootHelp.status).toBe(0);
     expect(rootHelp.stdout).toContain("prepare");
@@ -349,14 +349,14 @@ describe("cli --json contract end to end", () => {
     const rootBare = await runCli(dir, process.env, []);
     expect(rootBare.status).toBe(1);
     expect(rootBare.stdout).toBe("");
-    expect(rootBare.stderr).toContain("Usage: dsh-playground");
+    expect(rootBare.stderr).toContain("Usage: dsh-web-profile-playground");
     expect(rootBare.stderr).not.toContain("(outputHelp)");
-    expect(rootBare.stderr).not.toContain("dsh-playground: ");
+    expect(rootBare.stderr).not.toContain("dsh-web-profile-playground: ");
 
     const imageBare = await runCli(dir, process.env, ["image"]);
     expect(imageBare.status).toBe(1);
     expect(imageBare.stdout).toBe("");
-    expect(imageBare.stderr).toContain("Usage: dsh-playground image");
+    expect(imageBare.stderr).toContain("Usage: dsh-web-profile-playground image");
     expect(imageBare.stderr).not.toContain("(outputHelp)");
   }, 15_000);
 

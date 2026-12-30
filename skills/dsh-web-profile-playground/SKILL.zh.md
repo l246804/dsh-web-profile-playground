@@ -9,7 +9,7 @@ description: 运行隔离的 DeepSeek Harness web profile 工作实例并在 DSH
 
 在隔离的 Docker 容器中运行 DeepSeek Harness（`dsh`）的 `web` profile 来测试插件，不会影响宿主机上已安装的 DSH 环境。每个工作实例都在自己的容器中运行，拥有独立的家目录、工作区和访问地址。
 
-下文统一用 `dsh-playground` 指代命令行工具。请通过项目的包运行器执行（例如 `pnpm exec dsh-playground ...`），运行目录选在安装了 `dsh-web-profile-playground` 的项目里。不要直接运行裸的 `npx dsh-playground`，它会去下载 npm 上另一个无关的包。
+下文统一用 `dsh-wpp`，它是 `dsh-web-profile-playground` 命令的短别名，两个名字运行的是同一个 CLI。请通过项目的包运行器执行，例如 `pnpm exec dsh-wpp ...`，运行目录选在安装了 `dsh-web-profile-playground` 的项目里，确保运行的是当前项目安装的版本。
 
 核心概念：
 
@@ -31,12 +31,12 @@ description: 运行隔离的 DeepSeek Harness web profile 工作实例并在 DSH
 
 ## 工作流程
 
-1. **检查目标与环境。** 找到配置文件（由用户提供，或当前目录下的 `playground.config.*`），确认你要用的目标名称在其中的 `targets` 里。运行 `dsh-playground doctor --json`（需要时加上 `--config <path>`）。如果 `doctor` 只在 `image` 项上失败（工作实例镜像缺失或版本不匹配），运行 `dsh-playground image build --json` 构建镜像，然后再次运行 `doctor --json`。
+1. **检查目标与环境。** 找到配置文件（由用户提供，或当前目录下的 `playground.config.*`），确认你要用的目标名称在其中的 `targets` 里。运行 `dsh-wpp doctor --json`（需要时加上 `--config <path>`）。如果 `doctor` 只在 `image` 项上失败（工作实例镜像缺失或版本不匹配），运行 `dsh-wpp image build --json` 构建镜像，然后再次运行 `doctor --json`。
    完成条件：目标名称在 `targets` 中存在，且 `doctor` 退出码为 0 并返回 `ok: true`，`data.checks` 中每一项都为 `ok: true`。如果 `doctor` 失败，把 `error.message` 报告给用户，并在响应包含 `data` 时一并报告 `data.checks` 里失败的项，不要继续启动工作实例。
 
 2. **启动工作实例。** 按所选模式运行 `prepare`：
-   - 场景运行：`dsh-playground prepare --target <name> --scenario <id> --json`
-   - 临时界面验证或手动预览：`dsh-playground prepare --target <name> --json`
+   - 场景运行：`dsh-wpp prepare --target <name> --scenario <id> --json`
+   - 临时界面验证或手动预览：`dsh-wpp prepare --target <name> --json`
 
    解析标准输出上的单行 JSON，记下 `data.key`、`data.url`、`data.stateFile` 和 `data.scenarioFile`。如果 `prepare` 报错说工作实例已经存在，先从正在运行的实例收集证据或询问用户，然后在同一条 `prepare` 命令上加 `--reset` 重新运行（这会把旧实例目录移到 `<stateDir>/archive/`）。
    完成条件：`prepare` 退出码为 0 并返回 `ok: true`，且 `data.url` 能收到 HTTP 响应。读取 `data.warnings` 检查插件激活失败或配置报错。警告收集是尽力而为的，列表为空不代表每个 patch 都已生效。先修复报告的问题并用 `--reset` 重建，再验证行为。
@@ -48,28 +48,28 @@ description: 运行隔离的 DeepSeek Harness web profile 工作实例并在 DSH
    完成条件：场景中的每一项 `rubric` 都有结论和证据出处（或者对于临时检查和预览，你已经把结果交给了用户），并且你亲自查看过每一张截图。
 
 5. **停止工作实例。** 先关闭你的浏览器会话，再停止工作实例：
-   - 场景工作实例：`dsh-playground stop --target <name> --scenario <id>`
-   - 不带场景启动的工作实例：`dsh-playground stop --target <name>`（省略 `--scenario` 只停止不带场景的那个实例；同一目标下的场景实例会继续运行）
-   - `stateDir` 下记录的全部工作实例（共用同一状态目录的多份配置会一并停止）：`dsh-playground stop --all`
+   - 场景工作实例：`dsh-wpp stop --target <name> --scenario <id>`
+   - 不带场景启动的工作实例：`dsh-wpp stop --target <name>`（省略 `--scenario` 只停止不带场景的那个实例；同一目标下的场景实例会继续运行）
+   - `stateDir` 下记录的全部工作实例（共用同一状态目录的多份配置会一并停止）：`dsh-wpp stop --all`
 
-   完成条件：`stop` 退出码为 0，且 `dsh-playground list --json` 中这些实例均显示 `status: "stopped"`。停止会把磁盘上的文件保留下来供后续查看。
+   完成条件：`stop` 退出码为 0，且 `dsh-wpp list --json` 中这些实例均显示 `status: "stopped"`。停止会把磁盘上的文件保留下来供后续查看。
 
 ## 命令行参考
 
-当配置文件不在当前工作目录时，在子命令后传入 `--config <path>`，例如 `dsh-playground list --config playground/playground.config.ts`。不传 `--config` 时，CLI 只在当前工作目录查找名为 `playground.config` 的配置模块（支持加载器识别的脚本或数据格式），不会向父目录查找。配置里的相对路径（例如 `stateDir`、`scenarios`、`profile.packages` 和挂载源路径）都相对于配置文件所在目录解析。
+当配置文件不在当前工作目录时，在子命令后传入 `--config <path>`，例如 `dsh-wpp list --config playground/playground.config.ts`。不传 `--config` 时，CLI 只在当前工作目录查找名为 `playground.config` 的配置模块（支持加载器识别的脚本或数据格式），不会向父目录查找。配置里的相对路径（例如 `stateDir`、`scenarios`、`profile.packages` 和挂载源路径）都相对于配置文件所在目录解析。
 
-用 `dsh-playground list --json` 查看场景定义和已记录的工作实例，不要用它枚举配置里的目标。它返回的 `data` 包含：
+用 `dsh-wpp list --json` 查看场景定义和已记录的工作实例，不要用它枚举配置里的目标。它返回的 `data` 包含：
 - `scenarios` 是 `[{ id, file, targets }]` 数组，其中 `targets` 是该场景允许的目标名称列表（为 `null` 表示配置里的所有目标都可以跑这个场景）。
 - `workers` 是从 `state.json` 读出的、此前已创建过的工作实例列表，含 `target`、`scenario`（`null` 代表没带 `--scenario` 创建）、`status`（`preparing`、`running`、`stopped` 或 `failed`）、`url` 和宿主目录 `paths`。若记录的状态为 `running`，只代表上次记录时是运行状态，容器之后也可能已经退出了。
 
 | 命令 | 必填参数 | 可选参数 | 作用 | 成功时的 `data` |
 | --- | --- | --- | --- | --- |
-| `dsh-playground skill` | 无 | `--zh`、`--json` | 打印技能文件路径（`SKILL.zh.md` 对应 `--zh`）。不需要配置和 Docker。不带 `--json` 时只输出纯路径。 | `{ path }` |
-| `dsh-playground doctor` | 无 | `--config`、`--json` | 检查 Node 版本、容器命令行工具、宿主 `dsh --version` 和工作实例镜像。不需要配置即可运行。 | `{ checks: [{ name, ok, detail }] }` |
-| `dsh-playground image build` | 无 | `--config`、`--json` | 按宿主当前 DSH 版本构建镜像 `dsh-playground:<host-dsh-version>-<arch>`。不需要配置即可运行。 | `{ image }` |
-| `dsh-playground list` | 无 | `--config`、`--json` | 列出 `stateDir` 中匹配的场景和已记录的工作实例。 | `{ scenarios: [...], workers: [...] }` |
-| `dsh-playground prepare` | `--target <name>` | `--scenario <id>`、`--reset`、`--port <1-65535>`、`--config`、`--json` | 校验输入、启动工作实例，最长等待 120 秒直到 HTTP 可访问。省略 `--scenario` 用于临时界面验证或手动预览。 | 见下方 `prepare` 的 `data` 表 |
-| `dsh-playground stop` | `--target <name>` 或 `--all` | `--scenario <id>`、`--config`、`--json` | 停止并移除容器，磁盘文件保留。`--all` 和 `--target` 不能同时传。 | `{ stopped: [...] }` |
+| `dsh-wpp skill` | 无 | `--zh`、`--json` | 打印技能文件路径（`SKILL.zh.md` 对应 `--zh`）。不需要配置和 Docker。不带 `--json` 时只输出纯路径。 | `{ path }` |
+| `dsh-wpp doctor` | 无 | `--config`、`--json` | 检查 Node 版本、容器命令行工具、宿主 `dsh --version` 和工作实例镜像。不需要配置即可运行。 | `{ checks: [{ name, ok, detail }] }` |
+| `dsh-wpp image build` | 无 | `--config`、`--json` | 按宿主当前 DSH 版本构建镜像 `dsh-web-profile-playground:<host-dsh-version>-<arch>`。不需要配置即可运行。 | `{ image }` |
+| `dsh-wpp list` | 无 | `--config`、`--json` | 列出 `stateDir` 中匹配的场景和已记录的工作实例。 | `{ scenarios: [...], workers: [...] }` |
+| `dsh-wpp prepare` | `--target <name>` | `--scenario <id>`、`--reset`、`--port <1-65535>`、`--config`、`--json` | 校验输入、启动工作实例，最长等待 120 秒直到 HTTP 可访问。省略 `--scenario` 用于临时界面验证或手动预览。 | 见下方 `prepare` 的 `data` 表 |
+| `dsh-wpp stop` | `--target <name>` 或 `--all` | `--scenario <id>`、`--config`、`--json` | 停止并移除容器，磁盘文件保留。`--all` 和 `--target` 不能同时传。 | `{ stopped: [...] }` |
 
 输出与错误规则：
 - 带上 `--json` 时，标准输出始终是一行 JSON。成功返回 `{ "ok": true, ... }`；失败返回 `{ "ok": false, ... }` 并附带说明原因的 `error.code` 和 `error.message`，部分失败还会在 `data` 中附带详情。解析 JSON 时不要把 `--help` 和 `--json` 一起传。

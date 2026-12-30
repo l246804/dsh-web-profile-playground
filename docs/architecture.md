@@ -4,7 +4,7 @@
 
 This package prepares isolated DSH `web` profile workers for plugin verification. Recorded design decisions live in [docs/adr/](./adr/). Glossary terms are defined in [GLOSSARY.md](../GLOSSARY.md).
 
-The repository is a single Vite+ package. `src/` holds the implementation, `tests/` the tests, and the repository root the configuration (`package.json`, `vite.config.ts`, `tsconfig.json`, `bump.config.ts`). `src/index.ts` is the library entry point; `src/cli.ts` is the `dsh-playground` bin. Runnable examples live under [examples/](../examples/README.md).
+The repository is a single Vite+ package. `src/` holds the implementation, `tests/` the tests, and the repository root the configuration (`package.json`, `vite.config.ts`, `tsconfig.json`, `bump.config.ts`). `src/index.ts` is the library entry point; `src/cli.ts` is the `dsh-web-profile-playground` bin (alias `dsh-wpp`). Runnable examples live under [examples/](../examples/README.md).
 
 The CLI command list, flags, JSON envelope, exit codes, `data` fields and configuration field rules are documented in one place: [README.md](../README.md#cli-contract) and [README.md](../README.md#configuration). This document describes internal boundaries and runtime mechanics.
 
@@ -90,7 +90,7 @@ With `networkMode: "bridge"`, the container binds its bridge address on `CONTAIN
 
 ## Image and lifecycle
 
-`dsh-playground image build` builds the image from `docker/` (resolved relative to `image.ts` or its bundled chunk) with tag `dsh-playground:<host-dsh-version>-<arch>` (`amd64` for `x64`, `arm64` for `arm64`) and build arg `DSH_VERSION`. The base image is `node:24-slim`; the Dockerfile installs `pnpm` (`PNPM_VERSION` arg, default `12.15.0`) and `@deepseek-ai/dsh` globally with npm, copies `docker/entrypoint.sh` to `/usr/local/bin/dsh-web-entrypoint` and sets it as `ENTRYPOINT`.
+`dsh-web-profile-playground image build` builds the image from `docker/` (resolved relative to `image.ts` or its bundled chunk) with tag `dsh-web-profile-playground:<host-dsh-version>-<arch>` (`amd64` for `x64`, `arm64` for `arm64`) and build arg `DSH_VERSION`. The base image is `node:24-slim`; the Dockerfile installs `pnpm` (`PNPM_VERSION` arg, default `12.15.0`) and `@deepseek-ai/dsh` globally with npm, copies `docker/entrypoint.sh` to `/usr/local/bin/dsh-web-entrypoint` and sets it as `ENTRYPOINT`.
 
 `entrypoint.sh` exports `DSH_HOME`, `HOME`, `XDG_RUNTIME_DIR`, `TMPDIR`, `DSH_PORT`, resolves the bind host as `DSH_HOST` or the first non-loopback IP from `hostname -I`, and `exec`s `dsh web --port "$DSH_PORT" --host "$host" --no-open "$@"`.
 
