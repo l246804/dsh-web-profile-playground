@@ -6,8 +6,8 @@ dsh-web-profile-playground runs DeepSeek Harness `web` profiles in isolated cont
 
 ## Before you start
 
-- Read [AGENTS.md](./AGENTS.md) first. It owns the sync rules for docs and skills, localization conventions and commit message rules.
-- Follow the [domain guide](./docs/agents/domain.md) for terminology, recorded decisions and when an ADR is warranted. Module boundaries are described in [docs/architecture.md](./docs/architecture.md).
+- Read [the repository agent guide](./AGENTS.md) first. It owns the sync rules for docs and skills, localization conventions and commit message rules.
+- Follow the [domain guide](./docs/agents/domain.md) for terminology, recorded decisions and when an ADR is warranted. Module boundaries are described in the [architecture guide](./docs/architecture.md).
 
 ## Setup
 
@@ -26,12 +26,12 @@ In this repository use `node dist/cli.mjs <subcommand>` to run the built CLI, be
 
 Run `pnpm run ci` before pushing. It is the same script `.github/workflows/ci.yml` runs.
 
-If you changed files under `src/` or edited examples in docs, apply both final checks listed under [AGENTS.md](./AGENTS.md#sync-docs-with-code) before pushing.
+If you changed files under `src/` or edited examples in docs, apply both final checks listed under [the agent guide's sync section](./AGENTS.md#sync-docs-with-code) before pushing.
 
 ## Pull requests
 
 - Keep one concern per pull request, including the documentation and skill updates that belong with the change.
-- When changing `src/`, review [the sync matrix in AGENTS.md](./AGENTS.md#sync-docs-with-code) item by item, and follow [the ownership and localization rules](./AGENTS.md#doc-ownership-and-i18n) for translated files. Also apply the commit conventions at the end of [AGENTS.md](./AGENTS.md#commits).
+- When changing `src/`, review [the sync matrix](./AGENTS.md#sync-docs-with-code) item by item, and follow [the ownership and localization rules](./AGENTS.md#doc-ownership-and-i18n) for translated files. Also apply [the commit conventions](./AGENTS.md#commits).
 - Releases, version bumps and tags are maintainer-only (`pnpm release`).
 
 ## Review

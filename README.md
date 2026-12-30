@@ -36,8 +36,7 @@
 - **Evidence is never deleted**: `stop` keeps files on disk, and `prepare --reset` archives the old directory before rebuilding.
 
 > [!WARNING]
-> **Local project use only. Never install globally.** Install with `pnpm add -D dsh-web-profile-playground` into your project instead of `npm install -g` or `pnpm add -g`.
-> Install locally as a devDependency (`pnpm add -D dsh-web-profile-playground`); global installs break imports in `playground.config.ts`. Use `pnpm exec dsh-wpp ...` (or `pnpm exec dsh-web-profile-playground ...`) so commands run the local version.
+> **Local project use only. Never install globally.** Install with `pnpm add -D dsh-web-profile-playground` instead of `npm install -g` or `pnpm add -g`; global installs break imports in `playground.config.ts`. Use `pnpm exec dsh-wpp ...` or `pnpm exec dsh-web-profile-playground ...` so commands run the local version.
 
 <a id="overview"></a>
 ## ✨ Overview
@@ -158,7 +157,7 @@ Open the returned `data.url` in your browser. Stop it when you are done:
 # Stop the manual preview on target clean
 pnpm exec dsh-wpp stop --target clean --config playground/playground.config.ts
 
-# Or stop every worker of this config from inside playground/
+# Or stop every worker recorded in this stateDir from inside playground/
 cd playground && pnpm exec dsh-wpp stop --all
 ```
 
@@ -166,7 +165,7 @@ Rebuilding an existing worker requires `--reset` (the old directory is moved int
 
 ### 3. Let an agent start a worker for ad-hoc UI verification
 
-When you have just changed a plugin's UI and have no formal scenario yet, you can hand the task straight to an agent to verify on its own. The prerequisite is that a **target is already configured**: the agent checks `targets` in your config for a target name (such as `local`), and asks you first if no suitable target exists instead of making one up.
+When you have just changed a plugin's UI and have no formal scenario yet, you can hand the task straight to an agent to verify on its own. The prerequisite is that a **target is already configured**: the agent checks `targets` in your config for a target name (such as `local`), and asks you which target to use or what initial state to configure if no suitable target exists instead of making one up.
 
 Send a prompt like this to your agent (it follows the ad-hoc UI verification mode in the [verification skill](#how-verification-works)):
 
@@ -189,7 +188,7 @@ pnpm exec dsh-wpp prepare --target local --scenario hello --config playground/pl
 An agent following the skill reads `steps` and `rubric` from `data.scenarioFile` and executes the steps in order (`rubric` stays with the verifier and is never sent to the session under test). It collects page screenshots and session evidence, gives each item a `pass`, `fail` or `unverified` verdict, and stops the worker afterwards.
 
 > [!TIP]
-> Because `local` references `${DEEPSEEK_API_KEY}`, export it first with `export DEEPSEEK_API_KEY=...` (or put it in `playground/.env`). `hello` itself only checks the workspace files, so you can also run it on a target without `env` to skip credentials.
+> Because `local` references `${DEEPSEEK_API_KEY}`, export it first with `export DEEPSEEK_API_KEY=...` (or put it in `playground/.env`).
 
 <a id="how-verification-works"></a>
 ## 🧪 Verification skill
@@ -200,8 +199,10 @@ There are two ways to give the skill to an agent in your project:
 
 | Method | How to use it | Best for |
 | --- | --- | --- |
-| **Install with `skills`** (recommended) | Use the [`skills` CLI](https://www.npmjs.com/package/skills) to install into `.agents/skills/`. DSH discovers it as a named skill when you start a session in the project root. | Agents that should invoke the skill by name automatically. |
-| **Read with a read tool** | Run `pnpm exec dsh-wpp skill` to print its path (`--zh` for the Chinese file, `--json` for JSON output) and let the agent read it. | Zero installation into skill directories; works with any agent harness. |
+| **Install with `skills`** | Use the [`skills` CLI](https://www.npmjs.com/package/skills) to install into `.agents/skills/`. DSH discovers it as a named skill when you start a session in the project root. | Agents that should invoke the skill by name automatically. |
+| **Read with a read tool** | Run `pnpm exec dsh-wpp skill` to print its path and let the agent read it. | Zero installation into skill directories; works with any agent harness. |
+
+`dsh-wpp skill` prints the English `SKILL.md` path by default and the Chinese `SKILL.zh.md` path with `--zh`. It returns JSON with `--json` and plain text without it.
 
 Commands to install into project skills (run from your **project root**, never with `-g`):
 
@@ -216,7 +217,7 @@ npx skills add l246804/dsh-web-profile-playground --skill dsh-web-profile-playgr
 ```
 
 Three things to know:
-- After upgrading `dsh-web-profile-playground`, re-run `skills sync --copy -y` to refresh the files.
+- After upgrading `dsh-web-profile-playground`, re-run `npx skills sync --copy -y` to refresh the files.
 - Never pass `-g` to `skills add`, because `-g` installs outside the project. Keep `-a universal` so only `.agents/skills/` is written.
 - Do not copy files manually out of `node_modules`. A manual copy never updates when you upgrade the package and drifts out of sync with the CLI. `dsh-wpp skill` is the clean way to locate the bundled file.
 
@@ -231,10 +232,10 @@ Before running or checking playground scenarios, invoke the `dsh-web-profile-pla
 
 ### Path and lookup rules
 
-- By default the CLI looks for a config module named `playground.config` in the **current working directory only** (including common script formats and data formats like JSON/YAML) and does not search parent directories. Otherwise pass `--config <path>` after the subcommand.
+- By default the CLI looks only in the **current working directory** for a config module named `playground.config` in a script or data format such as JSON or YAML, and does not search parent directories. Otherwise pass `--config <path>` after the subcommand.
 - The `.env` beside the config file is loaded first without overwriting existing variables; the underlying config loader also reads `.env` from the working directory afterward, which does not override variables already loaded.
 - All relative paths in the config (`runtime.stateDir`, `scenarios`, `profile.packages`, `assets` sources, `mounts.source`) resolve relative to the **config file's directory**.
-- Top-level config, targets, scenarios, and path/mount objects use strict field validation, so unknown fields fail with `CONFIG` and the field path before startup. `profile.patch` rows override loader entries and pass extra fields beyond `id`, `insert` and `name` through to the entry verbatim.
+- Top-level config, targets, scenarios and path/mount objects use strict field validation, so unknown fields fail with `CONFIG` and the field path before startup. `profile.patch` rows override loader entries and pass extra fields beyond `id`, `insert`, `name` and `disabled` through to the entry verbatim.
 
 ### Top-level fields
 
@@ -302,8 +303,8 @@ If a worker's `state.json` is corrupt and cannot be parsed, the playground never
 
 - **With `--json`**: stdout is a single JSON line, including argument errors. Success is `{ "ok": true, "command": "<name>", "data": ... }` (exit 0). Failure is `{ "ok": false, "command": "<name>", "error": { "code", "message" } }`. On failure, read `error.code` and `error.message` for the reason, and check `data` for any additional details when present.
 - **Without `--json`**: stdout prints human-readable text; errors go to stderr.
-- **`--help` and `--version`**: print plain text and exit 0. Running with no subcommand prints help to stderr and exits 1; passing `--json` before the subcommand is reported as an unknown option with a `USAGE` JSON line on stdout.
-- **Flag placement**: `--json` is accepted by every subcommand, and `--config` by every subcommand except `skill`. Both are subcommand options and must come after the subcommand. Commander checks unknown flags, extra positional arguments and `prepare --target` before loading config; value checks such as `--port` range and `stop` flag combinations run after config loads.
+- **`--help` and `--version`**: print plain text and exit 0 even when `--json` is passed, so do not combine them with `--json` when parsing stdout as JSON. Running with no subcommand prints help to stderr and exits 1; passing `--json` before a subcommand is reported as an unknown option with a `USAGE` JSON line on stdout.
+- **Flag placement**: `--json` is accepted by every subcommand, and `--config` by every subcommand except `skill`. Both are subcommand options and must come after the subcommand. The command parser checks unknown flags, extra positional arguments and `prepare --target` before loading config; value checks such as `--port` range and `stop` flag combinations run after config loads.
 
 ### Commands
 
@@ -363,7 +364,7 @@ Four complete, runnable projects live under the [Examples overview](./examples/R
 - **Network modes**:
   - `bridge` (default): maps container port `8080` to `127.0.0.1:<hostPort>` and adds `host.docker.internal` pointing to the host. To reach a model gateway running on your host from a container, use `http://host.docker.internal:<port>/v1` (`127.0.0.1` inside a container is the container itself).
   - `host`: uses host networking, so `127.0.0.1` points directly to the host.
-- **Docker, Podman, and nerdctl**: Docker is tested end to end. Podman and nerdctl can be set in `runtime.containerCommand`, though Rootless UID mapping and flags differ from Docker; run `doctor` and try a minimal target first.
+- **Docker, Podman, and nerdctl**: Docker is tested end to end. Podman and nerdctl can be set in `runtime.containerCommand`, though rootless UID mapping and some flags differ from Docker; run `doctor` and try a minimal target first.
 - **DSH version compatibility**: `engines.dsh` in `package.json` records the baseline version used for development and testing; it is not a runtime gate. Images are always built for host `dsh --version`. After upgrading host `dsh`, run `pnpm exec dsh-wpp image build` once and run a simple scenario to confirm compatibility.
 
 ## 🔗 Friendly links

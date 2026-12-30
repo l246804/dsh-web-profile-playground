@@ -20,7 +20,7 @@ describe("containerSpec", () => {
   it("mounts the fixed worker directories, all writable", () => {
     const spec = containerSpec({
       key: "abc123",
-      image: "dsh-playground:1",
+      image: "dsh-web-profile-playground:1",
       paths: PATHS,
       networkMode: "bridge",
       hostPort: 45123,
@@ -38,7 +38,7 @@ describe("containerSpec", () => {
   it("never mounts the repository or the host home", () => {
     const spec = containerSpec({
       key: "abc123",
-      image: "dsh-playground:1",
+      image: "dsh-web-profile-playground:1",
       paths: PATHS,
       networkMode: "bridge",
       hostPort: 45123,
@@ -66,7 +66,7 @@ describe("containerSpec", () => {
   it("sets the DSH environment for bridge mode", () => {
     const spec = containerSpec({
       key: "abc123",
-      image: "dsh-playground:1",
+      image: "dsh-web-profile-playground:1",
       paths: PATHS,
       networkMode: "bridge",
       hostPort: 45123,
@@ -85,7 +85,7 @@ describe("containerSpec", () => {
   it("binds the host port inside the container in host network mode", () => {
     const spec = containerSpec({
       key: "abc123",
-      image: "dsh-playground:1",
+      image: "dsh-web-profile-playground:1",
       paths: PATHS,
       networkMode: "host",
       hostPort: 45123,
@@ -100,7 +100,7 @@ describe("containerSpec", () => {
     const extra = { source: "/state/native", target: "/dsh/native", readonly: true };
     const spec = containerSpec({
       key: "abc123",
-      image: "dsh-playground:1",
+      image: "dsh-web-profile-playground:1",
       paths: PATHS,
       networkMode: "bridge",
       hostPort: 45123,
@@ -114,7 +114,7 @@ describe("containerSpec", () => {
   it("merges extra env without letting it override core variables", () => {
     const spec = containerSpec({
       key: "abc123",
-      image: "dsh-playground:1",
+      image: "dsh-web-profile-playground:1",
       paths: PATHS,
       networkMode: "bridge",
       hostPort: 45123,
@@ -138,7 +138,7 @@ describe("containerSpec", () => {
 describe("dockerRunArgs", () => {
   const bridge = containerSpec({
     key: "abc123",
-    image: "dsh-playground:1",
+    image: "dsh-web-profile-playground:1",
     paths: PATHS,
     networkMode: "bridge",
     hostPort: 45123,
@@ -161,7 +161,7 @@ describe("dockerRunArgs", () => {
   });
 
   it("ends with the image", () => {
-    expect(dockerRunArgs(bridge).at(-1)).toBe("dsh-playground:1");
+    expect(dockerRunArgs(bridge).at(-1)).toBe("dsh-web-profile-playground:1");
   });
 
   it("publishes the port on the loopback interface in bridge mode", () => {
@@ -177,7 +177,7 @@ describe("dockerRunArgs", () => {
   it("uses the host network and no publish in host mode", () => {
     const host = containerSpec({
       key: "abc123",
-      image: "dsh-playground:1",
+      image: "dsh-web-profile-playground:1",
       paths: PATHS,
       networkMode: "host",
       hostPort: 45123,
@@ -205,7 +205,7 @@ describe("dockerRunArgs", () => {
   it("passes extra mounts and the resolved extra env as flags", () => {
     const spec = containerSpec({
       key: "abc123",
-      image: "dsh-playground:1",
+      image: "dsh-web-profile-playground:1",
       paths: PATHS,
       networkMode: "bridge",
       hostPort: 45123,
@@ -279,7 +279,7 @@ describe("dockerRunArgs", () => {
       "TMPDIR=/dsh/tmp",
       "--env",
       "DSH_PORT=8080",
-      "dsh-playground:1",
+      "dsh-web-profile-playground:1",
     ]);
   });
 });

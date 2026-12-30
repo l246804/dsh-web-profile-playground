@@ -32,4 +32,4 @@ You can also write the key to `$DSH_HOME/.env` by adding a `.env` entry to the t
 
 ## Custom gateway baseURL
 
-When `runtime.networkMode` is `"bridge"`, the container's `127.0.0.1` refers to the container itself. To reach a gateway listening on a host local port from a container, set `baseURL` in the `llm-pi-ai` row of `profile.patch` to `http://host.docker.internal:<port>/v1`. Write `127.0.0.1` directly when `networkMode` is `"host"`. `patches.ts` ends with a commented `llm-pi-ai` snippet you can copy.
+For `bridge` network rules and how containers reach a gateway on the host, see [Containers and network](../../README.md#containers-and-runtimes) in the root README. `patches.ts` ends with a commented `llm-pi-ai` snippet you can copy, using `http://host.docker.internal:<port>/v1` as the gateway `baseURL`.

@@ -2,14 +2,14 @@
 
 <p><a href="./README.md">English</a> · 中文</p>
 
-演示把自己的插件打包成 `.tgz` 安装包，通过 `profile.packages` 预装进目标，或者在运行中的 Web 页面里安装插件。
+演示把自己的插件打包成 `.tgz` 安装包并通过 `profile.packages` 预装进目标，另外演示如何在运行中的 Web 页面里安装插件。
 
 共用前提、命令入口以及页面操作与取证的流程见[示例总览](../README.zh.md)和随包[验证技能](../../skills/dsh-web-profile-playground/SKILL.zh.md)。
 
 ## 文件
 
-- `plugin/`：一个极简的 DSH 组合包插件。`package.json` 声明 `dsh.manifestVersion` 和 `dsh.bundle.patch`，`cordis.patch.yml` 用 `insert` 加一行 `dsh-playground-hello`，`index.js` 是最小 Cordis 插件。
-- `scripts/pack-plugin.mjs`：使用 `pnpm pack` 或 `PLAYGROUND_PACK_COMMAND` 指定的打包命令把 `plugin/` 打进 `vendor/`。脚本期望的安装包文件名、`plugin/package.json` 中的版本和 `playground.config.ts` 里的路径目前都写死了同一文件名，升级插件版本时这三处要一起改。
+- `plugin/`：一个极简的 DSH 组合包插件，用于插件沙箱示例。`package.json` 声明 `dsh.manifestVersion` 和 `dsh.bundle.patch`，`cordis.patch.yml` 用 `insert` 加一行 `dsh-playground-hello`，`index.js` 是最小 Cordis 插件。
+- `scripts/pack-plugin.mjs`：使用 `pnpm pack` 或 `PLAYGROUND_PACK_COMMAND` 指定的打包命令把 `plugin/` 打进 `vendor/`。脚本期望的安装包文件名、`plugin/package.json` 里的版本号和 `playground.config.ts` 里的 `packages` 路径都绑定在同一个文件名上，升级插件版本时这三处要一起改。
 - `playground.config.ts`：定义 `baseline`（空配置）和 `withPlugin`，后者通过 `profile.packages` 预装上面打包出的安装包。
 - `scenarios/plugin-installed.ts`：把 `targets` 限定为 `withPlugin`，检查插件管理页把 `dsh-playground-hello` 列为已安装且已启用。
 

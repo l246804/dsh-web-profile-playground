@@ -9,13 +9,13 @@ description: 运行隔离的 DeepSeek Harness web profile 工作实例并在 DSH
 
 在隔离的 Docker 容器中运行 DeepSeek Harness（`dsh`）的 `web` profile 来测试插件，不会影响宿主机上已安装的 DSH 环境。每个工作实例都在自己的容器中运行，拥有独立的家目录、工作区和访问地址。
 
-下文统一用 `dsh-wpp`，它是 `dsh-web-profile-playground` 命令的短别名，两个名字运行的是同一个 CLI。请通过项目的包运行器执行，例如 `pnpm exec dsh-wpp ...`，运行目录选在安装了 `dsh-web-profile-playground` 的项目里，确保运行的是当前项目安装的版本。
+下文统一用 `dsh-wpp`，它是 `dsh-web-profile-playground` 命令的短别名，两个名字运行的是同一个 CLI。请通过项目自带的包运行器执行，例如 `pnpm exec dsh-wpp ...`，运行目录选在安装了 `dsh-web-profile-playground` 的项目里，这样运行的就是该项目锁定的版本。
 
 核心概念：
 
-- **目标（Target）**：一个命名的初始配置，列在 `targets`（位于 `playground.config.*` 里）下，例如插件包（`profile.packages`）、`patch` 行（`profile.patch`）、初始文件和环境变量。
+- **目标（Target）**：`targets` 字段下的一个命名初始配置，定义在 `playground.config.*` 文件中，例如插件包（`profile.packages`）、`patch` 行（`profile.patch`）、初始文件和环境变量。
 - **场景（Scenario）**：一项命名的检查（包含 `id`、`steps`、`rubric` 以及可选的 `targets` 和其他种子字段），定义在配置文件 `scenarios` 匹配到的场景文件里。`steps` 是顺序执行的步骤，`rubric` 是判定通过与否的标准。
-- **工作实例（Worker）**：一个正在运行的隔离实例，由其 `(target, scenario)` 组合唯一确定。同一目标不带场景的运行与它的场景运行是不同的工作实例。
+- **工作实例（Worker）**：一个正在运行的隔离实例，由配置文件、`target` 和 `scenario` 共同确定。同一目标不带场景的运行与它的场景运行是不同的工作实例。
 
 ## 选择使用模式
 
@@ -27,7 +27,7 @@ description: 运行隔离的 DeepSeek Harness web profile 工作实例并在 DSH
 | 场景运行 | 按用户定义的 `steps` 和 `rubric` 运行一项或多项场景。 | 确认场景 `id` 和目标名称在配置里存在。查看每个场景的 `targets` 限制：如果场景列出了允许的目标名称，就只能在这些目标上运行它。 |
 | 手动预览 | 用户想要一个网址自己操作界面，不需要场景判定。 | 与用户确认目标名称，或从配置的 `targets` 中读取。启动工作实例后把 `data.url` 交给用户，等用户通知你何时停止。 |
 
-如果没有配置文件，或者 `targets` 为空，告诉用户并询问他们想要什么样的目标。未经用户同意，不要悄悄新建配置文件或写入新目标。需要在工作实例里发送模型消息时，目标所依赖的模型凭据（例如宿主环境变量里的 `DEEPSEEK_API_KEY`，或配置文件旁边的 `.env` 文件）必须已经备好。不发送模型消息的纯界面检查不需要模型凭据。
+如果没有配置文件，或者 `targets` 为空，告诉用户，并问清要在这个配置里用哪个目标。未经用户同意，不要悄悄新建配置文件或写入新目标。需要在工作实例里发送模型消息时，目标所依赖的模型凭据（例如宿主环境变量里的 `DEEPSEEK_API_KEY`，或配置文件旁边的 `.env` 文件）必须已经备好。不发送模型消息的纯界面检查不需要模型凭据。
 
 ## 工作流程
 
@@ -41,7 +41,7 @@ description: 运行隔离的 DeepSeek Harness web profile 工作实例并在 DSH
    解析标准输出上的单行 JSON，记下 `data.key`、`data.url`、`data.stateFile` 和 `data.scenarioFile`。如果 `prepare` 报错说工作实例已经存在，先从正在运行的实例收集证据或询问用户，然后在同一条 `prepare` 命令上加 `--reset` 重新运行（这会把旧实例目录移到 `<stateDir>/archive/`）。
    完成条件：`prepare` 退出码为 0 并返回 `ok: true`，且 `data.url` 能收到 HTTP 响应。读取 `data.warnings` 检查插件激活失败或配置报错。警告收集是尽力而为的，列表为空不代表每个 patch 都已生效。先修复报告的问题并用 `--reset` 重建，再验证行为。
 
-3. **操作页面。** 在浏览器工具中打开 `data.url`（其中带有访问令牌），并给这个工作实例使用独立的浏览器会话或上下文。如果是场景运行，读取 `data.scenarioFile` 获取 `steps` 和 `rubric` 并按顺序执行 `steps`：当某一步要求给被测智能体发消息时只发送 `steps[i].text`，纯界面步骤在页面里操作。把 `rubric` 留在自己手里，绝不发给被测会话。如果弹出了提问卡片而 `steps` 没有指定怎么回答，选择推荐项或第一项，并记下你的回答。如果是临时界面验证，在页面中执行你与用户商定的检查项。如果是手动预览，把 `data.url` 交给用户，除非用户要求，否则不要代跑场景步骤。按要求截取完整截图（见 [完整截图](#完整截图)），保存在宿主机的 `dirname(data.stateFile)` 下（例如 `<stateDir>/<key>/screenshots/`，不要放进工作实例挂载的工作区里）。如果某一步在会话里启动了异步任务，先等它跑完，再截最终的图或做判定。
+3. **操作页面。** 在浏览器工具中打开 `data.url`（其中带有访问令牌），并给这个工作实例使用独立的浏览器会话或上下文。如果是场景运行，读取 `data.scenarioFile` 获取 `steps` 和 `rubric` 并按顺序执行 `steps`：当某一步要求向被测智能体发消息时，只把 `steps[i].text` 发给被测会话；在页面里完成纯界面步骤。把 `rubric` 留在自己手里，绝不发给被测会话。如果弹出了提问卡片而 `steps` 没有指定怎么回答，选择推荐项或第一项，并记下你的回答。如果是临时界面验证，在页面中执行你与用户商定的检查项。如果是手动预览，把 `data.url` 交给用户，除非用户要求，否则不要代跑场景步骤。按要求截取完整截图（见 [完整截图](#完整截图)），保存在宿主机的 `dirname(data.stateFile)` 下（例如 `<stateDir>/<key>/screenshots/`，不要放进工作实例挂载的工作区里）。如果某一步在会话里启动了异步任务，先等它跑完，再截最终的图或做判定。
    完成条件：所有要求的页面操作都已执行完毕，每张要求的截图都已保存到磁盘且文件非空。
 
 4. **收集证据并汇报。** 场景运行在停止工作实例之前先读取会话证据（见 [会话证据](#会话证据)），再按对应类别的证据逐项判定 `rubric`（见 [证据判定](#证据判定)）。如果 `steps` 或用户要求针对运行中的实例执行脚本（例如汇总脚本），趁实例还在运行时执行它。临时界面验证完成后，汇报你检查了什么、实际发生了什么，以及支撑结论的截图或会话事实。手动预览则把 `data.url` 交给用户，只在被要求时停止。
@@ -78,7 +78,7 @@ description: 运行隔离的 DeepSeek Harness web profile 工作实例并在 DSH
 | --- | --- | --- |
 | `USAGE` | 1 | 参数名不合法或缺少必填参数；或者在配置加载完成后发现 `--port` 取值非法、目标名称不存在（`error.message` 会列出合法目标）、该目标不能跑此场景、实例已存在但没加 `--reset`、实例正被其他命令占用，或 `stop` 参数组合冲突。修正参数或与用户确认目标选择。 |
 | `CONFIG` | 1 | 配置或场景文件缺失/不合法、`scenario` id 不存在、场景 id 重复、种子路径或挂载非法、缺少插件包或素材、`${VAR}` 在 `env` 中未设置，或 `state.json` 损坏。不要循环重试 `prepare` 来处理 `CONFIG` 错误。按提示修复对应文件或询问用户。对于损坏的 `state.json`，CLI 绝不删除或移动该目录（即使加了 `--reset`），请把 `error.message` 中给出的路径报告给用户。 |
-| `ENVIRONMENT` | 2 | 缺少容器命令行工具、读不到 `dsh --version`、工作实例镜像缺失或版本不匹配、`doctor` 未通过，或环境初始化失败。运行 `doctor --json` 和 `image build --json` 排查。 |
+| `ENVIRONMENT` | 2 | 缺少容器命令行工具、读不到 `dsh --version`、工作实例镜像缺失或版本不匹配、`doctor` 未通过，或 profile 初始化失败。运行 `doctor --json` 和 `image build --json` 排查。 |
 | `START_FAILED` | 2 | 容器在报告 URL 前退出，或等待 HTTP 超时。查看 `web.log`（与 `stateFile` 同一目录）排查详情。 |
 | `INTERNAL` | 1 | 未预期的异常，标准错误输出里带有堆栈跟踪。把 `error.message` 和标准错误内容报告给用户。 |
 
@@ -88,7 +88,7 @@ description: 运行隔离的 DeepSeek Harness web profile 工作实例并在 DSH
 | --- | --- |
 | `key` | 标识磁盘上该工作实例的短哈希（目录为 `<stateDir>/<key>/`） |
 | `url` | 可访问、带有访问令牌的网址 |
-| `scenarioFile` | 场景文件的绝对路径；未指定场景时其值为 `null`（即省略 `--scenario` 启动的实例）。 |
+| `scenarioFile` | 场景文件的绝对路径，值为 `null` 表示启动时省略了 `--scenario` |
 | `dshHome`、`home`、`profileHome`、`workspace`、`documents` | 各预置目录的宿主路径（`dshHome` 存放 `profiles/` 和 `storages/`；`home` 是容器的操作系统家目录） |
 | `stateFile` | `state.json` 的宿主路径（`web.log` 与它同一目录） |
 | `warnings` | 从容器日志里尽力收集的启动警告行 |
@@ -108,7 +108,7 @@ DSH 在内部面板里滚动对话，直接截取当前视口会截掉前面的�
 
 通过 DSH 自带的会话接口查询会话证据，不要假设特定的磁盘文件格式（DSH 可以把会话存在 SQLite 或文件里，格式会随版本变化）。既可以在浏览器里打开 `data.url` 查看历史或导出视图，也可以从宿主机调用这个工作实例的 HTTP 接口。只读取 `data.url` 这个工作实例里的会话。不要读取宿主机上其他 DSH 环境的会话存储，也不要去 `data.home` 里找（那只是容器的操作系统家目录；宿主侧的 DSH 数据目录在 `data.dshHome`）。
 
-把下面这段脚本保存到工作实例工作区之外的 `.sh` 文件里，设置 `URL` 为 `data.url`，在工作实例运行期间用 shell 执行。它会通过 `data.url` 获取会话 Cookie，调用该实例的 `session/list`、`session/projections` 和 `session/events` 接口，并把 JSON 摘要写到磁盘上：
+把下面这段脚本存成工作实例工作区之外的 `.sh` 文件，设置 `URL` 为 `data.url`，在工作实例运行期间用 shell 执行。它会通过 `data.url` 获取会话 Cookie，调用该实例的 `session/list`、`session/projections` 和 `session/events` 接口，并把 JSON 摘要写到磁盘上：
 
 ```sh
 node --input-type=module - "$URL" <<'JS'
@@ -157,7 +157,7 @@ JS
 
 从会话记录中核对：
 
-- **轮次结果。** `turn/end` 事件带有 `data.reason.kind`（`completed` 或 `error`；出错时带有 `data.reason.error.code` 和 `data.reason.error.message`），同时检查 `running` 是否仍为真。页面看着正常也可能某一轮已经失败（比如缺 API 密钥、触发限流，或模型设置被提供商拒绝）。
+- **轮次结果。** `turn/end` 事件带有 `data.reason.kind`（`completed` 或 `error`；出错时带有 `data.reason.error.code` 和 `data.reason.error.message`），同时检查 `running` 是否仍在运行。页面看着正常也可能某一轮已经失败（比如缺 API 密钥、触发限流，或模型设置被提供商拒绝）。
 - **工具调用。** `tool/call` 事件（`data.name` 和参数）以及 `tool/result` 事件（`data.message.content`）才能证明工具实际执行了什么、返回了什么。模型自称「我运行过检查」不算证据。
 - **模型、预设与消息。** `agentPreset` 和 `modelSelection` 用来确认会话里实际使用的预设和模型路由；`user/message` 是发出的提示词，`assistant/message` 里的文本块是助手的最终回答。
 

@@ -56,5 +56,5 @@ _Avoid_: 种子文件, 播种数据, 预置种子（作名词术语时统一叫�
 - 中文散文优先使用上表的中文规范译名。首次出现可括注英文，例如「工作实例（worker）」，后文直接写「工作实例」。
 - 代码标识符始终保留英文并加反引号，例如 `targets`、`steps`、`rubric`、`path`、`--target`、`--scenario`、`state.json`。
 - `profile` 与 `patch` 遵循 DSH 官方中文习惯保留英文：写「`web` profile」「patch 层」「patch 行」，不写「档案」「补丁行」。`patch` 单独作为普通词使用时不加反引号，字段名 `profile.patch` 必须加反引号。
-- 常用词统一译法：agent → 智能体；agent preset → 智能体预设；skill → 技能；session → 会话；workspace → 工作区；plugin → 插件；prompt → 提示词；flag → 选项或参数；截图边界 → 截图时机或截图点；完整截图 → 完整截图；评分项 → `rubric` 项。
+- 常用词统一译法：agent → 智能体；agent preset → 智能体预设；skill → 技能；session → 会话；workspace → 工作区；plugin → 插件；prompt → 提示词；flag → 选项或参数；screenshot marker → 截图标记；complete screenshot → 完整截图；rubric item → `rubric` 项。
 - 鉴权 `token` 译为「访问令牌」（例如「URL 自带的访问令牌」）；模型计费或长度语境的 token 保留 `token`。

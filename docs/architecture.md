@@ -2,11 +2,11 @@
 
 <p>English · <a href="./architecture.zh.md">中文</a></p>
 
-This package prepares isolated DSH `web` profile workers for plugin verification. Recorded design decisions live in [docs/adr/](./adr/). Glossary terms are defined in [GLOSSARY.md](../GLOSSARY.md).
+This package prepares isolated DSH `web` profile workers for plugin verification. Recorded design decisions live in [the ADRs directory](./adr/). Glossary terms are defined in [the glossary](../GLOSSARY.md).
 
-The repository is a single Vite+ package. `src/` holds the implementation, `tests/` the tests, and the repository root the configuration (`package.json`, `vite.config.ts`, `tsconfig.json`, `bump.config.ts`). `src/index.ts` is the library entry point; `src/cli.ts` is the `dsh-web-profile-playground` bin (alias `dsh-wpp`). Runnable examples live under [examples/](../examples/README.md).
+The repository is a single Vite+ package. `src/` holds the implementation, `tests/` the tests, and the repository root the configuration (`package.json`, `vite.config.ts`, `tsconfig.json`, `bump.config.ts`). `src/index.ts` is the library entry point; `src/cli.ts` is the `dsh-web-profile-playground` bin (alias `dsh-wpp`). Runnable examples live in the [examples](../examples/README.md) directory.
 
-The CLI command list, flags, JSON envelope, exit codes, `data` fields and configuration field rules are documented in one place: [README.md](../README.md#cli-contract) and [README.md](../README.md#configuration). This document describes internal boundaries and runtime mechanics.
+The CLI command list, flags, JSON envelope, exit codes, `data` fields and configuration field rules are documented in one place: the [CLI contract](../README.md#cli-contract) and [configuration](../README.md#configuration) chapters of the root README. This document describes internal boundaries and runtime mechanics.
 
 ## Modules
 
@@ -46,7 +46,7 @@ loadPlaygroundConfig (zod strict schema + seed path rules)
   -> markRunning (write state.json with `running` and `url`)
 ```
 
-If preparation fails after `startWorker`, the directory stays on disk with status `failed` and `error` message, and a running worker container from this attempt is removed. If an existing `state.json` cannot be parsed, `readWorkerState` throws `ConfigError` before stopping containers or modifying the existing worker directory (though plan validation and lock acquisition have already run, and `stateDir` plus `<key>.lock` may already exist); the message instructs the user to move or remove `<stateDir>/<key>` manually first. `stop` and `prepare` load config and build/validate the plan before checking option combinations such as `stop --target` with `--all` or `prepare --port` range. A held per-worker lock raises `UsageError` (`USAGE`, exit 1) naming the target and scenario. `stop --all` only considers subdirectories that contain `state.json` (skipping `archive/` and unrelated folders), continues stopping remaining candidates after individual failures, and finally throws the first failure.
+If preparation fails after `startWorker`, the directory stays on disk with status `failed` and `error` message, and a running worker container from this attempt is removed. If an existing `state.json` cannot be parsed, `readWorkerState` throws `ConfigError` before stopping containers or modifying the existing worker directory (though plan validation and lock acquisition have already run, and `stateDir` plus `<key>.lock` may already exist); the message instructs the user to move or remove `<stateDir>/<key>` manually first. `stop` loads config before checking the `--target`/`--all` combination. `prepare` checks the `--port` range right after loading config, before it loads the scenario and builds the run plan. A held per-worker lock raises `UsageError` (`USAGE`, exit 1) naming the target and scenario. `stop --all` only considers subdirectories that contain `state.json` (skipping `archive/` and unrelated folders), continues stopping remaining candidates after individual failures, and finally throws the first failure.
 
 - `profile.packages` concatenates and deduplicates. `profile.patch` keeps one row per `id`: a scenario row with the same `id` replaces the target row in place; rows without an `id` (such as `insert` lists) append in order.
 - Four roots share `{ files, assets }`: `workspace`, `dshHome` (`$DSH_HOME`), `home` (OS `HOME`) and `profileHome` (`$DSH_HOME/profiles/web`). Destination keys are normalized (`posix.normalize` on `/`-separated paths) so `./a` and `a` collide. Conflicting paths (including file/directory prefix overlaps) and forbidden files throw `ConfigError`.

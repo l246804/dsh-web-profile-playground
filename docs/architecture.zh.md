@@ -2,11 +2,11 @@
 
 <p><a href="./architecture.md">English</a> · 中文</p>
 
-本包为插件验证准备隔离的 DSH `web` profile 工作实例。已记录的设计决策见 [docs/adr/](./adr/)、[0001 共享的种子配置与 patch 层](./adr/0001-shared-seed-and-patch-layers.zh.md) 和 [0002 四个互不相同且共用同一文件结构的种子根目录](./adr/0002-four-seed-roots.zh.md)。术语定义见 [GLOSSARY.md](../GLOSSARY.md)。
+本包为插件验证准备隔离的 DSH `web` profile 工作实例。已记录的设计决策见 [ADR 目录](./adr/)，术语定义见[术语表](../GLOSSARY.md)。
 
-整个仓库是一个 Vite+ 包。`src/` 存放实现，`tests/` 存放测试，仓库根目录存放配置（`package.json`、`vite.config.ts`、`tsconfig.json`、`bump.config.ts`）。`src/index.ts` 是库的入口，`src/cli.ts` 是主名 `dsh-web-profile-playground`（别名 `dsh-wpp`）的 bin。可运行的示例位于 [examples/](../examples/README.zh.md)。
+整个仓库是一个 Vite+ 包。`src/` 存放实现，`tests/` 存放测试，仓库根目录存放配置（`package.json`、`vite.config.ts`、`tsconfig.json`、`bump.config.ts`）。`src/index.ts` 是库的入口，`src/cli.ts` 是主命令 `dsh-web-profile-playground`（别名 `dsh-wpp`）的 bin。可运行的示例见[示例总览](../examples/README.zh.md)。
 
-CLI 命令列表、选项、JSON 信封、退出码、`data` 字段和配置字段规则集中记录在 [README.zh.md](../README.zh.md#cli-contract) 和 [README.zh.md](../README.zh.md#configuration)。本文描述内部边界和运行时机制。
+CLI 命令列表、选项、JSON 信封、退出码、`data` 字段和配置字段规则集中记录在根 README 的[命令行契约](../README.zh.md#cli-contract)和[配置](../README.zh.md#configuration)章节。本文描述内部边界和运行时机制。
 
 ## 模块
 
@@ -46,7 +46,7 @@ loadPlaygroundConfig (zod strict schema + seed path rules)
   -> markRunning (write state.json with `running` and `url`)
 ```
 
-如果 `startWorker` 之后的准备阶段失败，目录会留在磁盘上，状态为 `failed` 并带 `error` 消息，本次尝试中启动的工作实例容器会被移除。如果现有的 `state.json` 无法解析，`readWorkerState` 会在停止容器或改动既有工作实例目录之前抛出 `ConfigError`，不过此时计划校验与锁获取已经执行过，`stateDir` 和 `<key>.lock` 可能已经存在；报错消息会提示用户先手动移走或删除 `<stateDir>/<key>`。`prepare` 和 `stop` 都会先加载并校验配置与运行计划，再检查 `stop` 的 `--target` 与 `--all` 组合或 `--port` 取值范围。工作实例锁被占用时会抛出 `UsageError`（`USAGE`，退出码 1），消息中指明目标与场景。`stop --all` 只考虑包含 `state.json` 的子目录（跳过 `archive/` 和无关目录），遇到个别实例停止失败会继续处理剩余实例，最后抛出首个错误。
+如果 `startWorker` 之后的准备阶段失败，目录会留在磁盘上，状态为 `failed` 并带 `error` 消息，本次尝试中启动的工作实例容器会被移除。如果现有的 `state.json` 无法解析，`readWorkerState` 会在停止容器或改动既有工作实例目录之前抛出 `ConfigError`，不过此时计划校验与锁获取已经执行过，`stateDir` 和 `<key>.lock` 可能已经存在；报错消息会提示用户先手动移走或删除 `<stateDir>/<key>`。`stop` 先加载配置，再检查 `--target` 与 `--all` 组合；`prepare` 加载配置后先检查 `--port` 取值范围，然后才加载场景并构建运行计划。工作实例锁被占用时会抛出 `UsageError`（`USAGE`，退出码 1），消息中指明目标与场景。`stop --all` 只考虑包含 `state.json` 的子目录（跳过 `archive/` 和无关目录），遇到个别实例停止失败会继续处理剩余实例，最后抛出首个错误。
 
 - `profile.packages` 会拼接并去重。`profile.patch` 让每个 `id` 保留一行：与目标行同 `id` 的场景行会原地替换目标行；没有 `id` 的行（例如 `insert` 列表）按顺序追加。
 - 四个根目录共享同一 `{ files, assets }` 结构：`workspace`、`dshHome`（`$DSH_HOME`）、`home`（操作系统 `HOME`）和 `profileHome`（`$DSH_HOME/profiles/web`）。目标键会归一化（对 `/` 分隔的路径调用 `posix.normalize`），因此 `./a` 与 `a` 视为冲突。冲突路径（包括文件与目录前缀重叠）和禁止的文件会抛出 `ConfigError`。

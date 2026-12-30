@@ -28,14 +28,14 @@
 
 ## 运行示例
 
-在本目录使用仓库内构建好的命令行工具不带 `--scenario` 启动任一目标：
+在本目录用仓库里构建好的命令行工具，不带 `--scenario` 启动任一目标：
 
 ```sh
 node ../../dist/cli.mjs prepare --target clean
 node ../../dist/cli.mjs prepare --target seeded
 ```
 
-如果是在已把 `dsh-web-profile-playground` 装为开发依赖的其他项目里运行，把 `node ../../dist/cli.mjs` 换成 `pnpm exec dsh-wpp` 即可。在浏览器里打开实例网址手动操作，完成后用 `stop --target <名称>` 停止（例如 `node ../../dist/cli.mjs stop --target clean`）。需要重建某个目标并保留旧文件归档时，给 `prepare` 加上 `--reset`，停止与重置规则按[验证技能](../../skills/dsh-web-profile-playground/SKILL.zh.md)执行。
+如果是在已把 `dsh-web-profile-playground` 装为开发依赖的其他项目里运行，把 `node ../../dist/cli.mjs` 换成 `pnpm exec dsh-wpp` 即可。在浏览器里打开实例网址手动操作。完成后，在本仓库用 `node ../../dist/cli.mjs stop --target clean` 停止，在其他项目中用 `pnpm exec dsh-wpp stop --target clean` 停止对应目标。需要重建某个目标并保留旧文件归档时，给 `prepare` 加上 `--reset`，停止与重置规则按[验证技能](../../skills/dsh-web-profile-playground/SKILL.zh.md)执行。
 
 ## 传 DEEPSEEK_API_KEY
 

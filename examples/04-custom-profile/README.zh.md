@@ -1,20 +1,20 @@
-# 04 自定义配置环境
+# 04 自定义 profile
 
 <p><a href="./README.md">English</a> · 中文</p>
 
-演示只用演练场的通用种子配置机制，把一个普通的 `web` 配置环境定制成团队自己的工作台：自研工具插件、自定义智能体预设、团队技能只读挂载和附属文件。另附带一个插件侧自己的汇总脚本。
+演示只用演练场的通用种子配置机制，把一个普通的 `web` profile 定制成团队自己的工作台：自研工具插件、自定义智能体预设、团队技能只读挂载、`dshHome` 与 `profileHome` 文件。另附带一个插件侧自己的汇总脚本。
 
 共用前提、命令入口以及跑场景与取证的流程见[示例总览](../README.zh.md)和随包[验证技能](../../skills/dsh-web-profile-playground/SKILL.zh.md)。本文件只说明这个示例特有的内容。
 
 ## 文件
 
 - `playground.config.ts`：用 `defineConfig` 组装配置，`PLAYGROUND_NETWORK_MODE=host` 时切换为宿主机网络模式。
-- `targets.ts`：`baseline`（默认预设加模型与权限 `patch`）和 `teamReviewer`（完整团队定制）两个目标。
-- `patches.ts`：`unattendedApproval`、`teamReviewerPresetRow` 和组装好的配置层 patch 列表。
+- `targets.ts`：`baseline` 与 `teamReviewer` 两个目标，前者用默认预设加模型与权限 `patch`，后者做完整团队定制。
+- `patches.ts`：`unattendedApproval`、`teamReviewerPresetRow` 和组装好的 `profile` patch 列表。
 - `model-config.ts`：模型路由 `modelPatch`、API 密钥映射 `envForModel` 和 `.env` 加载逻辑。
-- `plugin/`：`team-review-toolkit` 插件，用 `ctx.tools.register(...)` 注册自定义工具 `review_checklist`，并从自己的 `cordis.patch.yml` 行 `config.teamName` 读取团队名。
+- `plugin/`：`team-review-toolkit` 插件，用 `ctx.tools.register(...)` 注册自定义工具 `review_checklist`，团队名从自己那条 `cordis.patch.yml` 行的 `config.teamName` 读取。
 - `team-skills/review-policy/SKILL.md`：团队评审规范技能。
-- `scripts/pack-toolkit.mjs`：把 `plugin/` 打包到 `vendor/`。脚本期望的安装包文件名、`plugin/package.json` 的版本和 `targets.ts` 中的 `packages` 路径目前写死了同一个文件名，升级插件版本时这三处要一起改。
+- `scripts/pack-toolkit.mjs`：把 `plugin/` 打包到 `vendor/`。脚本期望的安装包文件名、`plugin/package.json` 里的版本号和 `targets.ts` 里的 `packages` 路径都绑定在同一个文件名上，升级插件版本时这三处要一起改。
 
 ## `teamReviewer` 目标的种子配置
 
@@ -32,16 +32,16 @@
 
 ## 运行示例
 
-先准备好模型密钥（把 `.env.example` 复制成 `.env` 填入 `DEEPSEEK_API_KEY`，或直接在终端 `export`），再按[验证技能](../../skills/dsh-web-profile-playground/SKILL.zh.md)在 `teamReviewer` 目标上准备 `custom-reviewer-preset` 场景并用浏览器驱动执行。要对比没有插件和自定义预设的默认表现，改跑 `baseline` 目标上的 `stock-preset` 场景。
+先准备好模型密钥，例如把 `.env.example` 复制成 `.env` 填入 `DEEPSEEK_API_KEY`，或直接在终端导出环境变量，再按[验证技能](../../skills/dsh-web-profile-playground/SKILL.zh.md)在 `teamReviewer` 目标上准备 `custom-reviewer-preset` 场景并用浏览器驱动执行。要对比没有插件和自定义预设的默认表现，改跑 `baseline` 目标上的 `stock-preset` 场景。
 
-等场景已经打开会话并至少跑完一轮对话后、停止工作实例之前，在实例运行期间执行本示例自带的汇总脚本：
+在场景已经打开会话、至少跑完一轮对话之后，并在停止工作实例之前，于实例运行期间执行本示例自带的汇总脚本：
 
 ```sh
-node scripts/summarize.mjs <prepare-json文件路径>
+node scripts/summarize.mjs <prepare-json-file>
 cat report.json
 ```
 
-把启动时 `prepare` 输出的 JSON 保存到文件后作为 `<prepare-json文件路径>` 传入。脚本会从其中的实例网址查询会话记录，并在本示例目录写出 `report.json`。如果还没跑过任何对话轮次就执行，`session/list` 为空，脚本会直接报错退出。
+把 `prepare --json` 的输出保存到文件后作为 `<prepare-json-file>` 传入。脚本会从其中的实例网址查询会话记录，并在本示例目录写出 `report.json`。工作实例里还没有任何会话时，`session/list` 返回空列表，脚本会直接报错退出；已经创建但还没跑对话轮次的会话仍会生成报告，报告里 `blankFallback` 为 `true`。
 
 ### `summarize.mjs` 报告字段
 
@@ -53,7 +53,7 @@ cat report.json
 
 ## 模型 API 密钥与自定义网关
 
-`model-config.ts` 默认走 `deepseek-official` / `deepseek-flash`。如果要用本机 OpenAI 兼容网关，在 `patches.ts` 的 patch 列表里加一项 `llm-pi-ai` 提供商配置，并在 `networkMode` 为 `"bridge"` 时把 `baseURL` 写成 `http://host.docker.internal:<端口>/v1`。然后用 `PLAYGROUND_MODEL_PROVIDER` 和 `PLAYGROUND_MODEL_ID` 环境变量指定模型路由。模型支持推理强度时可用 `PLAYGROUND_MODEL_EFFORT` 指定；不支持 `reasoningEffort` 的模型则不要设置 `PLAYGROUND_MODEL_EFFORT`，并在模型条目里声明 `reasoning: true`：
+`model-config.ts` 默认走 `deepseek-official` / `deepseek-flash`。如果要用本机 OpenAI 兼容网关，在 `patches.ts` 的 patch 列表里加一项 `llm-pi-ai` 提供商配置，并在 `networkMode` 为 `"bridge"` 时把 `baseURL` 写成 `http://host.docker.internal:<port>/v1`。然后用 `PLAYGROUND_MODEL_PROVIDER` 和 `PLAYGROUND_MODEL_ID` 环境变量指定模型路由。模型支持推理强度时可用 `PLAYGROUND_MODEL_EFFORT` 指定；不支持 `reasoningEffort` 的模型则不要设置 `PLAYGROUND_MODEL_EFFORT`，并在模型条目里声明 `reasoning: true`：
 
 ```ts
 {

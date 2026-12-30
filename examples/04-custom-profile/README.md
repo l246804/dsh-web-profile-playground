@@ -14,7 +14,7 @@ Shared prerequisites, CLI entry points and the workflow for running scenarios an
 - `model-config.ts`: the model route `modelPatch`, the API key mapping `envForModel` and `.env` loading.
 - `plugin/`: the `team-review-toolkit` plugin. It registers the custom tool `review_checklist` with `ctx.tools.register(...)` and reads the team name from `config.teamName` in its own `cordis.patch.yml` row.
 - `team-skills/review-policy/SKILL.md`: the team review policy skill.
-- `scripts/pack-toolkit.mjs`: packs `plugin/` into `vendor/`. The expected tarball filename, the plugin `package.json` version and the `packages` path in `targets.ts` are all hardcoded to the same filename; update all three when bumping the plugin version.
+- `scripts/pack-toolkit.mjs`: packs `plugin/` into `vendor/`. The expected tarball filename in the script, the version in `plugin/package.json` and the `packages` path in `targets.ts` are all tied to the same filename; update all three when bumping the plugin version.
 
 ## What the `teamReviewer` target seeds
 
@@ -41,7 +41,7 @@ node scripts/summarize.mjs <prepare-json-file>
 cat report.json
 ```
 
-Pass the JSON output captured from `prepare` as `<prepare-json-file>`; the script uses the worker URL in it to query session records and writes `report.json` in this directory. Running it before any conversation turn exists fails because `session/list` is empty.
+Pass `prepare --json` output saved to a file as `<prepare-json-file>`. The script uses the worker URL in it to query session records and writes `report.json` in this directory. Running it before any session exists in the worker fails because `session/list` returns an empty list. Sessions that exist but have no turns yet still produce a report with `blankFallback: true`.
 
 ### `summarize.mjs` report fields
 

@@ -28,16 +28,15 @@
 
 ---
 
-`dsh-web-profile-playground` 在独立容器中启动真实的 DeepSeek Harness 的 `web` 配置环境，按指定的目标预置初始状态，也可以按场景执行检查。演练场只负责准备和停止环境，页面的操作、取证与判定由你或你的智能体完成。
+`dsh-web-profile-playground` 在独立容器中启动真实的 DeepSeek Harness（`dsh`）`web` profile，按指定目标预置初始状态，也可以按场景执行检查。演练场只负责准备和停止环境，页面的操作、取证与判定由你或你的智能体完成。
 
-- **不影响宿主机的 DSH 环境**：插件安装与卸载、`patch` 修改和运行数据全部留在容器与独立的宿主目录 `<stateDir>/<key>/` 里，不会改动本机正在使用的 `$DSH_HOME` 和配置环境。
+- **不影响宿主机的 DSH 环境**：插件安装、`patch` 修改和会话数据全部留在容器与独立的宿主目录 `<stateDir>/<key>/` 里，不会改动本机正在使用的 `$DSH_HOME` 和已启用的 profile。
 - **截图干净、适合分享**：每个工作实例都从全新的用户目录、空白会话记录和独立工作区启动，页面里不会出现宿主机的个人头像、昵称、密钥或历史会话。
 - **版本与本机一致**：镜像严格按宿主 `dsh --version` 的版本构建。
 - **证据不丢失**：`stop` 保留全部文件，`prepare --reset` 重建前会先把旧实例目录归档。
 
 > [!WARNING]
-> **仅限项目内安装，禁止全局安装。** 请用 `pnpm add -D dsh-web-profile-playground` 安装到项目里，不要使用 `npm install -g` 或 `pnpm add -g`。
-> 请作为开发依赖安装到项目里，不要全局安装，否则配置文件里的 `import` 会解析不到包。运行命令用 `pnpm exec dsh-wpp ...`（或完整名 `pnpm exec dsh-web-profile-playground ...`）确保执行的是本项目安装的版本。
+> **仅限项目内安装，禁止全局安装。** 请用 `pnpm add -D dsh-web-profile-playground` 装进项目，不要用 `npm install -g` 或 `pnpm add -g`，全局安装会让配置文件里的 `import` 解析不到包。运行命令时用 `pnpm exec dsh-wpp ...` 或完整名 `pnpm exec dsh-web-profile-playground ...`，确保执行的是本项目安装的版本。
 
 <a id="overview"></a>
 ## ✨ 概览
@@ -76,7 +75,7 @@ pnpm add -D dsh-web-profile-playground
 mkdir -p playground/scenarios
 ```
 
-使用 `.ts` 场景文件时建议在项目 `package.json` 里加上 `"type": "module"`，避免 Node 打印 `MODULE_TYPELESS_PACKAGE_JSON` 类型不明警告。
+使用 `.ts` 场景文件时建议在项目 `package.json` 里加上 `"type": "module"`，避免 Node 打印 `MODULE_TYPELESS_PACKAGE_JSON` 警告。
 
 新建 `playground/playground.config.ts`，定义两个示例目标 `clean` 和 `local`：
 
@@ -132,7 +131,7 @@ export default defineScenario({
 在项目根目录执行：
 
 ```sh
-# 首次使用先构建一次镜像，镜像按宿主 dsh 版本命名，无需重复构建
+# 首次使用时按宿主 dsh 版本构建一次镜像，之后只有升级 dsh 才需要重新构建
 pnpm exec dsh-wpp image build
 
 # 检查环境与镜像是否就绪
@@ -158,7 +157,7 @@ pnpm exec dsh-wpp prepare --target local --json
 # 停止 clean 目标的手动预览
 pnpm exec dsh-wpp stop --target clean --config playground/playground.config.ts
 
-# 或在 playground/ 目录内一次停止这份配置启动的所有实例
+# 或在 playground/ 目录内一次停止这个状态目录里记录的所有实例
 cd playground && pnpm exec dsh-wpp stop --all
 ```
 
@@ -166,7 +165,7 @@ cd playground && pnpm exec dsh-wpp stop --all
 
 ### 3. 让智能体独立验证界面
 
-当你刚改完插件界面、还没写正式场景时，可以让智能体自己开一个临时工作实例去点页面验证，不必绑定某个预设场景。前提是**配置里已经定义好目标**。智能体会先读配置确认 `targets` 里的目标名，如果目标不存在或没有合适的目标，会先向你确认用哪个目标、要配什么初始状态，不会擅自编造。
+当你刚改完插件界面、还没写正式场景时，可以让智能体自己开一个临时工作实例去点页面验证，不必绑定某个预设场景。前提是**配置里已经定义好目标**。智能体会先读配置确认 `targets` 里的目标名；如果目标不存在或没有合适的目标，会先向你确认用哪个目标或要配什么初始状态，不会擅自编造。
 
 给智能体发一句类似下面的话即可，它会按[验证技能](#how-verification-works)里的临时界面验证模式执行：
 
@@ -175,7 +174,7 @@ cd playground && pnpm exec dsh-wpp stop --all
 在插件管理页安装并验证我的插件界面是否正常，截图保存证据，验证完把实例停掉。
 ```
 
-智能体会用独立的浏览器会话打开实例、逐项操作、截完整图，并核对会话里实际执行的工具调用。验证结束后它会运行 `stop --target <名称>` 停止实例，不带 `--scenario` 只会停掉这个不带场景的实例，不会误停同目标的其他场景实例。
+智能体会用独立的浏览器会话打开实例、逐项操作、截完整图，并核对会话里实际执行的工具调用。验证结束后它会运行 `stop --target <name>` 停止实例。不带 `--scenario` 时只停掉这个不带场景的实例，同目标下的场景实例会继续运行。
 
 ### 4. 按场景验证
 
@@ -188,21 +187,21 @@ pnpm exec dsh-wpp prepare --target local --scenario hello --config playground/pl
 智能体会读取返回的 `data.scenarioFile` 里的 `steps` 和 `rubric` 逐步执行。`rubric` 只由验证者掌握，不会发给被测会话。收集完页面截图和会话证据后，智能体逐项给出 `pass`、`fail` 或 `unverified` 判定结论，并在最后停止实例。
 
 > [!TIP]
-> 因为 `local` 引用了 `${DEEPSEEK_API_KEY}`，执行前请先 `export DEEPSEEK_API_KEY=...`（或写入 `playground/.env`）。`hello` 场景本身只检查工作区文件，你也可以把 `hello` 放到不带 `env` 的目标上运行，省去密钥要求。
+> 因为 `local` 引用了 `${DEEPSEEK_API_KEY}`，执行前请先 `export DEEPSEEK_API_KEY=...`（或写入 `playground/.env`）。
 
 <a id="how-verification-works"></a>
 ## 🧪 验证技能
 
-随包附带的验证技能是一份写给智能体的操作手册，涵盖临时界面验证、场景运行和手动预览三种用法，并说明了完整截图的方法、会话证据查询脚本和判定标准。完整内容可以直接阅读[验证技能](./skills/dsh-web-profile-playground/SKILL.zh.md)。
+随包附带的验证技能是一份写给智能体的操作手册，涵盖临时界面验证、场景运行和手动预览三种用法，并说明了完整截图的方法、会话证据查询脚本以及 `pass`、`fail`、`unverified` 三种判定结论。完整内容可以直接阅读[验证技能](./skills/dsh-web-profile-playground/SKILL.zh.md)。
 
-推荐通过 [`skills` 工具](https://www.npmjs.com/package/skills) 安装到项目里，让智能体自动调用；如果你不想往项目里安装技能文件，也可以让智能体用 `read` 工具直接读取文件：
+有两种方式让项目里的智能体用上这份技能：
 
 | 方式 | 做法 | 适合场景 |
 | --- | --- | --- |
-| **通过 `skills` 工具安装** | 安装到项目的 `.agents/skills/` 目录。DSH 在项目根目录开启会话时会自动识别它为具名技能。 | 希望智能体按技能名称自动调用，无需每次指定路径。 |
-| **用 `read` 工具读取** | 运行 `pnpm exec dsh-wpp skill` 拿到路径，让智能体用 `read` 工具读取该文件。 | 零安装、不往项目写技能目录，兼容各种智能体工具。 |
+| **通过 `skills` 工具安装** | 用 [`skills` 工具](https://www.npmjs.com/package/skills) 安装到项目的 `.agents/skills/`。DSH 在项目根目录开启会话时会自动识别它为具名技能。 | 希望智能体按技能名称自动调用，无需每次指定路径。 |
+| **用 `read` 工具读取** | 运行 `pnpm exec dsh-wpp skill` 打印路径，让智能体用 `read` 工具读取该文件。 | 零安装、不往项目写技能目录，兼容各种智能体工具。 |
 
-使用 `read` 工具读取时，`dsh-wpp skill` 默认输出英文版 `SKILL.md` 的路径，加 `--zh` 则输出中文译本 `SKILL.zh.md` 的路径。加 `--json` 可以把路径包装成 JSON 输出，不加 `--json` 就是纯路径文本。
+`dsh-wpp skill` 默认输出英文版 `SKILL.md` 的路径，加 `--zh` 输出中文译本 `SKILL.zh.md` 的路径；加 `--json` 返回 JSON 格式，不加则返回纯文本路径。
 
 安装到项目技能目录时，在**项目根目录**执行以下命令，不要加 `-g`：
 
@@ -219,7 +218,7 @@ npx skills add l246804/dsh-web-profile-playground --skill dsh-web-profile-playgr
 注意三点：
 - 升级 `dsh-web-profile-playground` 后，重跑一次 `npx skills sync --copy -y` 即可更新。
 - `skills add` 不要加 `-g`，否则会装到用户全局目录。保留 `-a universal` 可以确保只写入 `.agents/skills/`。
-- **不推荐手动去 `node_modules` 里复制文件**：手动复制的副本不会随包升级更新，容易与实际安装的命令行版本脱节。
+- **不推荐手动去 `node_modules` 里复制文件**：手动复制的副本不会随包升级更新，容易与实际安装的命令行版本脱节。定位随包技能文件时用 `dsh-wpp skill` 最稳妥。
 
 如果希望项目里的智能体每次都记得遵循这份流程，可在项目 `AGENTS.md` 里加一行：
 
@@ -235,7 +234,7 @@ npx skills add l246804/dsh-web-profile-playground --skill dsh-web-profile-playgr
 - 默认只在当前终端目录查找名为 `playground.config` 的配置文件（支持常见脚本格式和 JSON、YAML 等数据格式），**不会向上查找父目录**。配置文件不在当前目录时，在子命令后传 `--config <路径>`。
 - 配置文件旁边的 `.env` 先读入宿主环境且不覆盖已存在的变量；底层加载器随后还会读取当前工作目录下的 `.env`，同样不会覆盖前面已读入的变量。
 - 配置里的 `runtime.stateDir`、`scenarios` 匹配规则、`profile.packages`、`assets` 源路径和 `mounts.source` 等相对路径，都相对于**配置文件所在目录**解析。
-- 顶层配置、目标、场景以及路径和挂载对象使用严格字段校验，拼错的字段会在启动前报 `CONFIG` 错误并指出具体字段路径。`profile.patch` 行用于覆盖加载器条目，除 `id`、`insert` 和 `name` 之外的自定义覆盖字段会原样透传给该条目。
+- 顶层配置、目标、场景，以及路径与挂载对象，都使用严格字段校验；出现未知字段时，启动前就会报 `CONFIG` 错误并指出具体字段路径。`profile.patch` 行用于覆盖加载器条目，除 `id`、`insert`、`name` 和 `disabled` 之外的自定义覆盖字段会原样透传给该条目。
 
 ### 顶层字段
 
@@ -295,7 +294,7 @@ npx skills add l246804/dsh-web-profile-playground --skill dsh-web-profile-playgr
 
 演练场默认把三项隔离配置写入全局层 `$DSH_HOME/cordis.patch.yml`：关闭 `hmr`、关闭 `client-hmr`，并把 `workspace-controller.documentsDirectory` 设为 `/dsh/documents`。如果你的 `profile.patch` 里声明了相同 `id` 的行，例如为了专门测试热更新，则以你的 `patch` 为准。
 
-如果某个实例的 `state.json` 损坏无法解析，演练场绝不会移动或删除它，即使加了 `--reset` 也不会。命令会报错退出并在 `error.message` 中给出目录路径，请人工检查保留的证据后自行移走或删除该目录。
+如果某个实例的 `state.json` 损坏无法解析，演练场绝不会移动或删除它，加 `--reset` 也一样。命令会报错退出并在 `error.message` 中给出目录路径，请人工检查保留的证据后自行移走或删除该目录。
 
 <a id="cli-contract"></a>
 ## ⌨️ 命令行契约
@@ -304,7 +303,7 @@ npx skills add l246804/dsh-web-profile-playground --skill dsh-web-profile-playgr
 
 - **带 `--json` 时**：标准输出只输出一行 JSON，参数错误也不例外。成功时退出码为 0，输出 `{ "ok": true, "command": "<name>", "data": ... }`；失败时输出 `{ "ok": false, "command": "<name>", "error": { "code", "message" } }`。处理失败响应时优先读取 `error.code` 和 `error.message` 了解原因，若响应里带有 `data` 则其中包含补充详情。
 - **不带 `--json` 时**：标准输出打印可读文本，错误信息写到标准错误输出。
-- **帮助与版本**：`--help` 和 `--version` 输出纯文本并以退出码 0 结束。不带子命令运行会向标准错误输出打印帮助并退出码 1；把 `--json` 写在子命令之前会被判为未知参数，在标准输出返回一行 `USAGE` JSON。
+- **帮助与版本**：`--help` 和 `--version` 同时传 `--json` 时仍输出纯文本并以退出码 0 结束，所以解析标准输出 JSON 时不要把 `--help` 和 `--json` 一起传。不带子命令运行会向标准错误输出打印帮助，并以退出码 1 退出；把 `--json` 写在子命令之前会被判为未知参数，在标准输出返回一行 `USAGE` JSON。
 - **参数位置**：所有子命令都接受 `--json`，除 `skill` 外还接受 `--config`，这两个选项都必须放在子命令之后。命令解析器在加载配置前检查未知参数、多余的位置参数和 `prepare --target` 缺失；`--port` 取值范围和 `stop` 的 `--target`/`--all` 二选一检查在加载配置后进行。
 
 ### 子命令
@@ -326,7 +325,7 @@ npx skills add l246804/dsh-web-profile-playground --skill dsh-web-profile-playgr
 | --- | --- | --- |
 | `USAGE` | 1 | 加载配置前由命令解析器发现的未知子命令、未知参数或多余位置参数；配置加载后发现的缺少 `stop` 的 `--target`/`--all`、非法 `--port` 值、目标名称不存在（报错信息会列出可用目标）、场景不适用于该目标、未加 `--reset` 重建已存在实例、实例被锁定、同时传 `--target` 和 `--all`，或 `stop` 指定的实例不存在。 |
 | `CONFIG` | 1 | 配置文件缺失或校验失败；场景文件缺少默认导出、校验失败、`id` 不存在或重复、`targets` 写了未知目标；路径越界、路径重叠、写入保留文件、挂载冲突；插件包、素材或挂载源路径不存在；`env` 引用了未设置的 `${VAR}`；`state.json` 损坏。 |
-| `ENVIRONMENT` | 2 | 容器命令不可运行、读不到 `dsh --version`、镜像缺失或不匹配、`doctor` 检查未通过、初始化容器失败，或 `stop` 无法停止容器等系统级错误。 |
+| `ENVIRONMENT` | 2 | 容器命令不可运行、读不到 `dsh --version`、镜像缺失或不匹配、`doctor` 检查未通过、profile 初始化容器失败，或 `stop` 无法停止容器等系统级错误。 |
 | `START_FAILED` | 2 | 容器在输出网址前退出，或网址在超时时间内没有响应 HTTP。 |
 | `INTERNAL` | 1 | 其他未预期异常，完整堆栈信息会输出到标准错误输出。 |
 
@@ -335,7 +334,7 @@ npx skills add l246804/dsh-web-profile-playground --skill dsh-web-profile-playgr
 | 字段 | 类型 | 含义 |
 | --- | --- | --- |
 | `key` | `string` | 由配置文件路径、目标和场景 id 计算出的哈希前 12 位十六进制。 |
-| `url` | `string` | 宿主可直接访问的完整网址，已附带访问令牌。 |
+| `url` | `string` | 宿主可直接访问的完整网址，附带 `?token=...` 访问令牌。 |
 | `workspace` | `string` | 默认工作区的宿主路径。 |
 | `dshHome` | `string` | 容器 `$DSH_HOME` 对应的宿主目录，里面包含 `profiles/`、`storages/` 和 `.env` 等。 |
 | `home` | `string` | 容器操作系统家目录对应的宿主目录。 |
@@ -361,7 +360,7 @@ npx skills add l246804/dsh-web-profile-playground --skill dsh-web-profile-playgr
 <a id="containers-and-runtimes"></a>
 ## 🐳 容器与网络
 
-- **运行隔离**：容器以 `--read-only` 只读根文件系统运行，并带有 `--init`、`--cap-drop ALL` 和 `no-new-privileges` 参数。只挂载工作实例自身的目录和你显式声明的 `mounts`，绝不挂载宿主机本机的 DSH 安装目录、`$DSH_HOME` 或用户家目录。在 Linux 上以宿主机当前用户的 UID 与 GID 运行。
+- **运行隔离**：容器以 `--read-only` 只读根文件系统运行，并带有 `--init`、`--cap-drop ALL` 和 `no-new-privileges` 参数。只挂载工作实例自身的目录和你显式声明的 `mounts`，绝不挂载宿主机的 DSH 安装目录、`$DSH_HOME` 或用户家目录。在 Linux 上以宿主机当前用户的 UID 与 GID 运行。
 - **网络模式**：
   - **`bridge` 桥接网络**：默认模式。容器 `8080` 端口映射到宿主的 `127.0.0.1:<宿主端口>`，并添加 `host.docker.internal` 指向宿主机。容器里要访问宿主机上的模型网关时写 `http://host.docker.internal:<端口>/v1`，因为容器里的 `127.0.0.1` 指向容器自身而不是宿主机。
   - **`host` 主机网络**：直接使用宿主机网络，`127.0.0.1` 直接指向宿主机。

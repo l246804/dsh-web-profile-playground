@@ -39,14 +39,14 @@ Each fact has one canonical home; link to it instead of restating it:
 
 - User-facing CLI contract and configuration reference: [English README](README.md), paired with `README.zh.md`.
 - Agent workflow for driving workers: [English bundled skill](skills/dsh-web-profile-playground/SKILL.md), paired with `SKILL.zh.md`. Skills must be self-contained: never send the agent to `README.md` or `GLOSSARY.md` for rules, and never mention other projects' commands or concepts.
-- Contributor workflow, checks and PR rules: [English CONTRIBUTING](CONTRIBUTING.md), paired with `CONTRIBUTING.zh.md`, which link here for sync, localization and commit rules rather than duplicating them.
+- Contributor workflow, checks and PR rules: [English CONTRIBUTING](CONTRIBUTING.md), paired with `CONTRIBUTING.zh.md`; both link here for sync, localization and commit rules rather than duplicating them.
 - Module boundaries and internal runtime mechanics: [English architecture guide](docs/architecture.md), paired with `docs/architecture.zh.md`.
-- Maintainer instructions and the domain guide are maintained by the same document pair rules.
-- Examples: the examples index covers shared prerequisites and CLI entry points; each example README covers only that example's own config, files and scripts. Example READMEs must not repeat CLI output schemas or error tables.
+- This guide (`AGENTS.md` and `AGENTS.zh.md`) and the domain guide follow the same document pair rules.
+- Examples: the examples index covers shared prerequisites and CLI entry points; each example README covers only that example's own config, files, scripts and scenario steps. Example READMEs must not repeat CLI output schemas or error tables.
 
 Localization and writing rules:
 
-- Translated prose docs live as pairs: English in `.md` and Chinese in `.zh.md` beside it, with an `English · 中文` switcher near the top. Documents that are inherently bilingual reference tables, such as `GLOSSARY.md`, live in one file in both languages. Never mix Chinese prose into English docs or leave untranslated English prose in Chinese docs. Code identifiers, flags, paths and error codes stay in backticks.
+- Translated prose docs live as pairs: English in `.md` and Chinese in `.zh.md` beside it, with an `English · 中文` switcher near the top. Term-mapping tables like `GLOSSARY.md` live in one file pairing English headwords with Chinese translations and Chinese definitions. Never mix Chinese prose into English docs or leave untranslated English prose in Chinese docs. Code identifiers, flags, paths and error codes stay in backticks.
 - Use plain positive rules rather than long lists of exceptions and parenthetical asides. Keep link text short and descriptive rather than raw paths. Links in `.zh.md` files point to the `.zh.md` counterpart whenever one exists, and to `.md` otherwise (except the language switcher line itself).
 - Keep paired files structurally aligned: matching headings and identical `<a id="...">` ids across the pair. `SKILL.md` and `SKILL.zh.md` must also have identical line counts, line-by-line alignment, inline backtick sequences and character-identical code blocks.
 - Prefer general behavior rules over volatile details like exhaustive error-code-to-flag lists or parser suffix lists. Point readers to `--help` and error messages for exact enumeration when it is not a stable contract, rather than singling out one command with "except" clauses.
