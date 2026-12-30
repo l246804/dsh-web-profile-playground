@@ -42,7 +42,7 @@ node dist/cli.mjs image build
 - `tests/`：通过 `vp test` 运行的 Vitest 测试。
 - `docs/`：架构说明 [docs/architecture.zh.md](./docs/architecture.zh.md)；`docs/adr/` 为每条决策保存一份记录，记录旁有对应的 `.zh.md` 中文版（例如 [0001](./docs/adr/0001-shared-seed-and-patch-layers.zh.md) 和 [0002](./docs/adr/0002-four-seed-roots.zh.md)）。`GLOSSARY.md` 定义统一术语。决策变更时按 [docs/agents/domain.md](./docs/agents/domain.md) 操作；修改模块边界前，先同时更新英文 [docs/architecture.md](./docs/architecture.md)、中文 [docs/architecture.zh.md](./docs/architecture.zh.md) 及各自的依赖表。
 
-文档按国际化规范成对维护：英文写在 `.md` 文件中，中文译文放在同目录的 `.zh.md` 文件中。具体配对和同步规则见 [AGENTS.md](./AGENTS.md#docs)。
+英文文档写在 `.md` 文件中，对应的中文译文放在同目录的 `.zh.md` 文件中。文档本地化规则见 [AGENTS.md](./AGENTS.md#documentation-ownership-and-localization)；修改 `src/` 源码时需要同步更新哪些文档和技能，见 [AGENTS.md](./AGENTS.md#sync-docs-when-src-changes)。
 
 ## 提交约定
 

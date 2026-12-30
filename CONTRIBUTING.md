@@ -42,7 +42,7 @@ This source repository does not depend on itself, so `pnpm exec dsh-playground` 
 - `tests/`: Vitest tests run through `vp test`.
 - `docs/`: [docs/architecture.md](./docs/architecture.md) and its Chinese counterpart [docs/architecture.zh.md](./docs/architecture.zh.md); `docs/adr/` holds one record per decision, with a `.zh.md` Chinese counterpart beside each record (for example [0001](./docs/adr/0001-shared-seed-and-patch-layers.zh.md) and [0002](./docs/adr/0002-four-seed-roots.zh.md)). `GLOSSARY.md` defines the shared terms. Follow [docs/agents/domain.md](./docs/agents/domain.md) when a decision changes; before changing a module boundary, update [docs/architecture.md](./docs/architecture.md) and its dependency table.
 
-Documentation is internationalized: English documents live in `.md` files and their Chinese counterparts live beside them in `.zh.md` files. See [AGENTS.md](./AGENTS.md#docs) for the pairing and synchronization rules.
+English documents live in `.md` files and their Chinese counterparts live beside them in `.zh.md` files. Follow [AGENTS.md](./AGENTS.md#documentation-ownership-and-localization) for localization rules and [AGENTS.md](./AGENTS.md#sync-docs-when-src-changes) for which docs and skills to update when changing `src/`.
 
 ## Commit conventions
 
