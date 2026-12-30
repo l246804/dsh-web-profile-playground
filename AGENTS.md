@@ -30,7 +30,7 @@ Each fact has one canonical home; other files link to it instead of restating it
 
 - CLI contract and configuration reference live in `README.md` and `README.zh.md`.
 - Agent verification workflow lives in `skills/dsh-web-profile-playground/SKILL.md` and `SKILL.zh.md`. The skill must stay self-contained and never refer agents to `README.md` or `GLOSSARY.md` for rules.
-- Development, repository layout and release rules live in `CONTRIBUTING.md` and `CONTRIBUTING.zh.md`.
+- Contribution prerequisites, checks, pull request and localization rules live in `CONTRIBUTING.md` and `CONTRIBUTING.zh.md`.
 - Module boundaries and internal runtime mechanics live in `docs/architecture.md` and `docs/architecture.zh.md`.
 - Each `examples/README.md` pair holds shared prerequisites and command entry points; each `examples/<name>/README.md` pair documents only that example's specifics.
 
