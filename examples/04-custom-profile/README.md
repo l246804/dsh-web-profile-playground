@@ -14,7 +14,7 @@ Shared prerequisites, CLI entry points and the workflow for running scenarios an
 - `model-config.ts`: the model route `modelPatch`, the API key mapping `envForModel` and `.env` loading.
 - `plugin/`: the `team-review-toolkit` plugin. It registers the custom tool `review_checklist` with `ctx.tools.register(...)` and reads the team name from `config.teamName` in its own `cordis.patch.yml` row.
 - `team-skills/review-policy/SKILL.md`: the team review policy skill.
-- `scripts/pack-toolkit.mjs`: packs `plugin/` into `vendor/` and produces the tarball referenced in `targets.ts`.
+- `scripts/pack-toolkit.mjs`: packs `plugin/` into `vendor/`. The expected tarball filename, the plugin `package.json` version and the `packages` path in `targets.ts` are all hardcoded to the same filename; update all three when bumping the plugin version.
 
 ## What the `teamReviewer` target seeds
 
@@ -34,7 +34,7 @@ Pack the plugin in this directory first with `node scripts/pack-toolkit.mjs`. By
 
 Follow the [verification skill](../../skills/dsh-web-profile-playground/SKILL.md) to prepare a worker for the `custom-reviewer-preset` scenario on `teamReviewer` and drive it in a browser. Run the verifying agent only after preparing model credentials by copying `.env.example` to `.env` and setting `DEEPSEEK_API_KEY`, or exporting it in your shell. To compare against the default preset without the plugin, run the `stock-preset` scenario on `baseline` instead.
 
-Once the scenario has opened a session and completed at least one conversation turn — and before you stop the worker — run this example's plugin-side summary script against the running worker:
+Once the scenario has opened a session and completed at least one conversation turn, and before you stop the worker, run this example's plugin-side summary script against the running worker:
 
 ```sh
 node scripts/summarize.mjs <prepare-json-file>
@@ -53,7 +53,7 @@ This script is owned by the example, not the playground core; core never runs or
 
 ## Model API key and custom gateway
 
-`model-config.ts` defaults to `deepseek-official` / `deepseek-flash`. To use a local OpenAI-compatible gateway, add an `llm-pi-ai` provider entry to the patch list in `patches.ts` — using `http://host.docker.internal:<port>/v1` as `baseURL` when `networkMode` is `"bridge"` — and select the route with `PLAYGROUND_MODEL_PROVIDER` and `PLAYGROUND_MODEL_ID`. Set `PLAYGROUND_MODEL_EFFORT` for reasoning effort when the model supports it. If the model does not support `reasoningEffort`, leave `PLAYGROUND_MODEL_EFFORT` unset and declare `reasoning: true` in its model entry:
+`model-config.ts` defaults to `deepseek-official` / `deepseek-flash`. To use a local OpenAI-compatible gateway, add an `llm-pi-ai` provider entry to the patch list in `patches.ts` (use `http://host.docker.internal:<port>/v1` as `baseURL` when `networkMode` is `"bridge"`) and select the route with `PLAYGROUND_MODEL_PROVIDER` and `PLAYGROUND_MODEL_ID`. Set `PLAYGROUND_MODEL_EFFORT` for reasoning effort when the model supports it. If the model does not support `reasoningEffort`, leave `PLAYGROUND_MODEL_EFFORT` unset and declare `reasoning: true` in its model entry:
 
 ```ts
 {

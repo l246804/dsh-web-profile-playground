@@ -9,20 +9,20 @@
 ## 文件
 
 - `plugin/`：一个极简的 DSH 组合包插件。`package.json` 声明 `dsh.manifestVersion` 和 `dsh.bundle.patch`，`cordis.patch.yml` 用 `insert` 加一行 `dsh-playground-hello`，`index.js` 是最小 Cordis 插件。
-- `scripts/pack-plugin.mjs`：使用 `pnpm pack` 或 `PLAYGROUND_PACK_COMMAND` 指定的打包命令把 `plugin/` 打进 `vendor/`。产出的安装包名称与 `plugin/package.json` 中的包名和版本一致，并被 `playground.config.ts` 引用。
-- `playground.config.ts`：定义 `baseline`（空配置）和 `withPlugin`，后者通过 `profile.packages` 预装 `pack-plugin.mjs` 产出的安装包。
+- `scripts/pack-plugin.mjs`：使用 `pnpm pack` 或 `PLAYGROUND_PACK_COMMAND` 指定的打包命令把 `plugin/` 打进 `vendor/`。脚本期望的安装包文件名、`plugin/package.json` 中的版本和 `playground.config.ts` 里的路径目前都写死了同一文件名，升级插件版本时这三处要一起改。
+- `playground.config.ts`：定义 `baseline`（空配置）和 `withPlugin`，后者通过 `profile.packages` 预装上面打包出的安装包。
 - `scenarios/plugin-installed.ts`：把 `targets` 限定为 `withPlugin`，检查插件管理页把 `dsh-playground-hello` 列为已安装且已启用。
 
 ## 先打包再启动
 
-`profile.packages` 要求插件安装包文件已经存在。先在本目录打包插件，再按[验证技能](../../skills/dsh-web-profile-playground/SKILL.zh.md)在 `withPlugin` 目标上准备并验证 `plugin-installed` 场景，命令入口按[示例总览](../README.zh.md)选择：
+`profile.packages` 要求插件安装包文件已经存在。先在本目录打包插件，再用仓库内构建好的命令行工具启动实例，并按[验证技能](../../skills/dsh-web-profile-playground/SKILL.zh.md)驱动与验证：
 
 ```sh
 node scripts/pack-plugin.mjs
-dsh-playground prepare --target withPlugin --scenario plugin-installed
+node ../../dist/cli.mjs prepare --target withPlugin --scenario plugin-installed
 ```
 
-要对比不装插件的 `baseline` 目标，不带 `--scenario` 执行 `prepare --target baseline` 做手动预览即可。用完后用 `stop` 停止工作实例。生成的 `vendor/*.tgz` 和 `.dsh-playground/` 已写入本目录的 `.gitignore`。
+如果是在已安装本包为开发依赖的其他项目中运行，把 `node ../../dist/cli.mjs` 换成 `pnpm exec dsh-playground`。要对比不装插件的 `baseline` 目标，不带 `--scenario` 执行 `prepare --target baseline` 做手动预览即可。用完后用 `stop` 停止工作实例。生成的 `vendor/*.tgz` 和 `.dsh-playground/` 已写入本目录的 `.gitignore`。
 
 ## 在运行中的页面安装插件
 

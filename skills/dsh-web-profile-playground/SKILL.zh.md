@@ -5,6 +5,8 @@ description: 运行隔离的 DeepSeek Harness web profile 工作实例并在 DSH
 
 # dsh-web-profile-playground
 
+<p><a href="./SKILL.md">English</a> · 中文</p>
+
 在隔离的 Docker 容器中运行 DeepSeek Harness（`dsh`）的 `web` profile 来测试插件，不会影响宿主机上已安装的 DSH 环境。每个工作实例都在自己的容器中运行，拥有独立的家目录、工作区和访问地址。
 
 下文统一用 `dsh-playground` 指代命令行工具。请通过项目的包运行器执行（例如 `pnpm exec dsh-playground ...`），运行目录选在安装了 `dsh-web-profile-playground` 的项目里。不要直接运行裸的 `npx dsh-playground`，它会去下载 npm 上另一个无关的包。
@@ -48,7 +50,7 @@ description: 运行隔离的 DeepSeek Harness web profile 工作实例并在 DSH
 5. **停止工作实例。** 先关闭你的浏览器会话，再停止工作实例：
    - 场景工作实例：`dsh-playground stop --target <name> --scenario <id>`
    - 不带场景启动的工作实例：`dsh-playground stop --target <name>`（省略 `--scenario` 只停止不带场景的那个实例；同一目标下的场景实例会继续运行）
-   - 这份配置下的全部工作实例：`dsh-playground stop --all`
+   - `stateDir` 下记录的全部工作实例（共用同一状态目录的多份配置会一并停止）：`dsh-playground stop --all`
 
    完成条件：`stop` 退出码为 0，且 `dsh-playground list --json` 中这些实例均显示 `status: "stopped"`。停止会把磁盘上的文件保留下来供后续查看。
 

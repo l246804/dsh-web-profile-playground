@@ -28,14 +28,14 @@ To try another default model, uncomment the `agent-default-model` row as the com
 
 ## Run the example
 
-Start either target without `--scenario` from this directory using the CLI entry point described in the [Examples overview](../README.md):
+Start either target without `--scenario` from this directory using the built CLI in this repository:
 
 ```sh
-dsh-playground prepare --target clean
-dsh-playground prepare --target seeded
+node ../../dist/cli.mjs prepare --target clean
+node ../../dist/cli.mjs prepare --target seeded
 ```
 
-Open the worker URL in a browser and explore either page. Stop with `dsh-playground stop --target <name>` when done. To rebuild a target cleanly while keeping the previous files archived, pass `--reset` to `prepare` and follow the stop/reset rules in the [verification skill](../../skills/dsh-web-profile-playground/SKILL.md).
+In a separate project that has `dsh-web-profile-playground` installed as a dev dependency, use `pnpm exec dsh-playground` instead of `node ../../dist/cli.mjs`. Open the worker URL in a browser and explore either page, then stop each worker with `stop --target <name>` (for example `node ../../dist/cli.mjs stop --target clean`). To rebuild a target cleanly while keeping previous files archived, pass `--reset` to `prepare` and follow the stop and reset rules in the [verification skill](../../skills/dsh-web-profile-playground/SKILL.md).
 
 ## Pass DEEPSEEK_API_KEY
 

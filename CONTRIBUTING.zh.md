@@ -26,7 +26,7 @@ node dist/cli.mjs image build
 
 推送之前运行 `pnpm run ci`，它与 `.github/workflows/ci.yml` 执行的是同一个脚本。
 
-如果改动涉及文档或技能里的命令示例和脚本，实际运行一遍确认仍然可用。如果改动了 `src/` 下的内容，逐项核对[维护指南中的同步矩阵](./AGENTS.zh.md#sync-docs-with-code)，确认所有受影响的文档与技能已在同一次改动里同步更新。
+如果改动了 `src/` 下的内容或文档里的示例，提交前执行 [AGENTS.zh.md](./AGENTS.zh.md#sync-docs-with-code) 中列出的两项收尾检查。
 
 ## 提交 PR
 

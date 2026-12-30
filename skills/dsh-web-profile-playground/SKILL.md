@@ -5,6 +5,8 @@ description: Run isolated DeepSeek Harness web profile workers and verify plugin
 
 # dsh-web-profile-playground
 
+<p>English · <a href="./SKILL.zh.md">中文</a></p>
+
 Run DeepSeek Harness (`dsh`) `web` profiles in isolated Docker containers to test plugins without affecting the DSH environment installed on the host. Each worker runs in its own container with its own home, workspace and URL.
 
 Commands below use `dsh-playground` for the playground CLI. Run it with your project's package runner (for example `pnpm exec dsh-playground ...`) in the project that has `dsh-web-profile-playground` installed. Never run bare `npx dsh-playground`, which downloads an unrelated npm package.
@@ -48,7 +50,7 @@ If no config file exists or `targets` is empty, tell the user and ask what targe
 5. **Stop the worker.** Close your browser session first, then stop the worker:
    - Scenario worker: `dsh-playground stop --target <name> --scenario <id>`
    - Worker started without a scenario: `dsh-playground stop --target <name>` (omitting `--scenario` stops only the worker without a scenario; scenario workers on the same target keep running)
-   - Every worker for this config: `dsh-playground stop --all`
+   - Every worker recorded in `stateDir` (shared by configs using the same state directory): `dsh-playground stop --all`
 
    Done when `stop` exits 0 and `dsh-playground list --json` reports `status: "stopped"` for those workers. Stopping keeps all files on disk for later inspection.
 

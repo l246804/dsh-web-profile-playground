@@ -15,7 +15,7 @@ Four runnable example projects live here, one per use case. Each subdirectory is
 
 How to use the verification skill, install it into `.agents/skills/`, invoke `dsh-playground`, and handle target or scenario confirmation is documented in the root [README](../README.md) and the [verification skill](../skills/dsh-web-profile-playground/SKILL.md). This page only covers conventions specific to running the examples in this source repository.
 
-- Host requirements match the root README: Node satisfying `engines.node`, `dsh` on `PATH` (or `DSH_BIN`), and a Docker-compatible CLI. Build the worker image once before running examples.
+- Host requirements match the root README: Node satisfying `engines.node`, `dsh` on `PATH` (or `DSH_BIN`), and a Docker-compatible CLI. Build the worker image once from the repository root with `node dist/cli.mjs image build` before running examples.
 - Give each example run its own browser session and follow the verification skill to prepare, drive, collect evidence and stop workers.
 
 ### Calling the CLI in this repository

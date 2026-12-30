@@ -2,7 +2,7 @@
 
 <p>English · <a href="./domain.zh.md">中文</a></p>
 
-This repository has one domain context at its root. Its glossary is `GLOSSARY.md` and its decision records live in `docs/adr/`.
+This repository has one domain context at its root. Its glossary is [GLOSSARY.md](../../GLOSSARY.md) and its decision records live in [docs/adr/](../adr/).
 
 Before exploring an area, read `GLOSSARY.md` and relevant ADRs in `docs/adr/`. If one of them does not exist yet, continue with the task.
 
@@ -12,4 +12,4 @@ When a term is missing or ambiguous, check whether an existing glossary term alr
 
 When proposing a change that conflicts with a recorded decision, cite the ADR by title or filename and explain what has changed since it was accepted.
 
-Before finishing an implementation or review, check whether the work settled a new design trade-off or superseded a recorded decision. For a new ADR, create a pair `docs/adr/NNNN-*.md` in English and `docs/adr/NNNN-*.zh.md` in Chinese. When a new decision supersedes an old one, replace or mark the old record using the ADR format from `domain-modeling` and explain in both language files why the old approach was dropped. A refactor that preserves the decision and its rationale does not need an ADR change.
+Before finishing an implementation or review, check whether the work settled a new design trade-off or superseded a recorded decision. For a new ADR, create a pair `docs/adr/NNNN-*.md` in English and `docs/adr/NNNN-*.zh.md` in Chinese. When a new decision supersedes part of an old ADR, write a new ADR explaining why the old approach is being replaced and update the old ADR's `Status` section in both language files to point to the superseding ADR, keeping the historical record intact. A refactor that preserves the decision and its rationale does not need an ADR change.

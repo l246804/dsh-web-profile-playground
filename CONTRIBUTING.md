@@ -26,7 +26,7 @@ In this repository use `node dist/cli.mjs <subcommand>` to run the built CLI, be
 
 Run `pnpm run ci` before pushing. It is the same script `.github/workflows/ci.yml` runs.
 
-If your change touches command examples or scripts in docs or skills, run them once to confirm they still work. If you changed files under `src/`, verify that every affected document and skill in [AGENTS.md](./AGENTS.md#sync-docs-with-code) was updated in the same change.
+If you changed files under `src/` or edited examples in docs, apply both final checks listed under [AGENTS.md](./AGENTS.md#sync-docs-with-code) before pushing.
 
 ## Pull requests
 

@@ -15,7 +15,7 @@
 
 关于验证技能的获取与安装、`dsh-playground` 的调用方式，以及目标和场景确认规则，统一见根目录的[中文说明](../README.zh.md)与[验证技能](../skills/dsh-web-profile-playground/SKILL.zh.md)。本页只写在本源码仓库中跑示例的特有约定。
 
-- 宿主要求与根 README 一致：Node 满足 `engines.node`、有 `dsh` 命令（或设置 `DSH_BIN`）、有 Docker 兼容命令行工具。首次运行前先构建一次工作实例镜像。
+- 宿主要求与根 README 一致：Node 满足 `engines.node`、有 `dsh` 命令（或设置 `DSH_BIN`）、有 Docker 兼容命令行工具。首次运行前在仓库根目录执行 `node dist/cli.mjs image build` 构建一次工作实例镜像。
 - 每次验证给实例分配独立的浏览器会话，并按验证技能完成启动、页面操作、取证和停止。
 
 ### 在本仓库中调用命令行

@@ -9,20 +9,20 @@ Shared prerequisites, CLI entry points and the workflow for browser operations a
 ## Files
 
 - `plugin/`: a minimal DSH bundle plugin. Its `package.json` declares `dsh.manifestVersion` and `dsh.bundle.patch`. `cordis.patch.yml` uses `insert` to add a `dsh-playground-hello` row. `index.js` is a minimal Cordis plugin.
-- `scripts/pack-plugin.mjs`: packs `plugin/` into `vendor/` using `pnpm pack` or the command named by `PLAYGROUND_PACK_COMMAND`. The produced tarball name matches the plugin package name and version in `plugin/package.json` and is referenced by `playground.config.ts`.
-- `playground.config.ts`: defines `baseline` (empty) and `withPlugin`, which preinstalls the tarball produced by `pack-plugin.mjs` through `profile.packages`.
+- `scripts/pack-plugin.mjs`: packs `plugin/` into `vendor/` using `pnpm pack` or the command named by `PLAYGROUND_PACK_COMMAND`. The script, the plugin `package.json` and `playground.config.ts` all hardcode the tarball filename, so bumping the plugin version requires updating all three together.
+- `playground.config.ts`: defines `baseline` (empty) and `withPlugin`, which preinstalls the tarball via `profile.packages`.
 - `scenarios/plugin-installed.ts`: restricts `targets` to `withPlugin` and checks that the plugin manager page lists `dsh-playground-hello` as installed and enabled.
 
 ## Pack first, then prepare
 
-`profile.packages` requires plugin tarballs that already exist. Pack the plugin in this directory first, then follow the [verification skill](../../skills/dsh-web-profile-playground/SKILL.md) to prepare and verify the `plugin-installed` scenario on `withPlugin`, using the CLI entry point described in the [Examples overview](../README.md):
+`profile.packages` requires plugin tarballs that already exist. Pack the plugin in this directory first, then prepare the scenario with the built CLI in this repository and follow the [verification skill](../../skills/dsh-web-profile-playground/SKILL.md) to drive and verify it:
 
 ```sh
 node scripts/pack-plugin.mjs
-dsh-playground prepare --target withPlugin --scenario plugin-installed
+node ../../dist/cli.mjs prepare --target withPlugin --scenario plugin-installed
 ```
 
-To compare with the `baseline` target without the plugin, run `prepare --target baseline` without `--scenario` as a manual preview. Stop workers with `stop` when finished. Generated `vendor/*.tgz` files and `.dsh-playground/` are listed in this directory's `.gitignore`.
+In a separate project that depends on this package, use `pnpm exec dsh-playground` in place of `node ../../dist/cli.mjs`. To compare with the `baseline` target without the plugin, run `prepare --target baseline` without `--scenario` as a manual preview. Stop workers with `stop` when finished. Generated `vendor/*.tgz` files and `.dsh-playground/` are listed in this directory's `.gitignore`.
 
 ## Install a plugin from the running page
 

@@ -14,7 +14,7 @@
 - `model-config.ts`：模型路由 `modelPatch`、API 密钥映射 `envForModel` 和 `.env` 加载逻辑。
 - `plugin/`：`team-review-toolkit` 插件，用 `ctx.tools.register(...)` 注册自定义工具 `review_checklist`，并从自己的 `cordis.patch.yml` 行 `config.teamName` 读取团队名。
 - `team-skills/review-policy/SKILL.md`：团队评审规范技能。
-- `scripts/pack-toolkit.mjs`：把 `plugin/` 打包到 `vendor/`，产出 `targets.ts` 中引用的安装包文件。
+- `scripts/pack-toolkit.mjs`：把 `plugin/` 打包到 `vendor/`。脚本期望的安装包文件名、`plugin/package.json` 的版本和 `targets.ts` 中的 `packages` 路径目前写死了同一个文件名，升级插件版本时这三处要一起改。
 
 ## `teamReviewer` 目标的种子配置
 

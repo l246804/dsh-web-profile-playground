@@ -20,13 +20,13 @@
 
 ## 运行示例
 
-先在本目录准备好模型密钥，执行 `export DEEPSEEK_API_KEY=...` 或把 `.env.example` 复制成 `.env` 填入，然后按[示例总览](../README.zh.md)里的命令入口用场景 id 启动：
+先在本目录准备好模型密钥，执行 `export DEEPSEEK_API_KEY=...` 或把 `.env.example` 复制成 `.env` 填入，然后用仓库内构建好的命令行工具按场景 id 启动：
 
 ```sh
-dsh-playground prepare --target unattended --scenario workspace-note
+node ../../dist/cli.mjs prepare --target unattended --scenario workspace-note
 ```
 
-由验证者按[验证技能](../../skills/dsh-web-profile-playground/SKILL.zh.md)驱动页面并对照 `rubric` 判定，完成后停止工作实例。要跑 `settings-page` 就换成 `--scenario settings-page`。
+如果是在已安装本包为开发依赖的其他项目中运行，把 `node ../../dist/cli.mjs` 换成 `pnpm exec dsh-playground`。由验证者按[验证技能](../../skills/dsh-web-profile-playground/SKILL.zh.md)驱动页面并对照 `rubric` 判定，完成后用 `stop` 停止工作实例。要跑 `settings-page` 就换成 `--scenario settings-page`。
 
 也可以把密钥写进 `$DSH_HOME/.env`：在目标的 `dshHome.files` 里加一条 `.env` 配置。DSH 会读取 `$DSH_HOME/.env` 作为凭据回退。不要在 `.env` 里写 `DSH_HOME`。
 

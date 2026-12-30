@@ -20,13 +20,13 @@ Shared prerequisites, CLI entry points and the workflow for running scenarios an
 
 ## Run the example
 
-Prepare a model key in this directory first with `export DEEPSEEK_API_KEY=...`, or copy `.env.example` to `.env` and fill it in. Then start any scenario from its id in `scenarios/` using the CLI entry point from the [Examples overview](../README.md):
+Prepare a model key in this directory first with `export DEEPSEEK_API_KEY=...`, or copy `.env.example` to `.env` and fill it in. Then start a scenario from its id in `scenarios/` using the built CLI in this repository:
 
 ```sh
-dsh-playground prepare --target unattended --scenario workspace-note
+node ../../dist/cli.mjs prepare --target unattended --scenario workspace-note
 ```
 
-Let the verifying agent drive the page and judge against `rubric` by following the [verification skill](../../skills/dsh-web-profile-playground/SKILL.md), then stop the worker. To run `settings-page` instead, pass `--scenario settings-page`.
+In a separate project that depends on this package, use `pnpm exec dsh-playground` in place of `node ../../dist/cli.mjs`. Let the verifying agent drive the page and judge against `rubric` by following the [verification skill](../../skills/dsh-web-profile-playground/SKILL.md), then stop the worker with `stop`. To run `settings-page` instead, pass `--scenario settings-page`.
 
 You can also write the key to `$DSH_HOME/.env` by adding a `.env` entry to the target's `dshHome.files`. DSH reads `$DSH_HOME/.env` as a credential fallback. Do not put `DSH_HOME` in `.env`.
 
