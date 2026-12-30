@@ -8,7 +8,7 @@ Shared prerequisites and CLI entry points are in the [Examples overview](../READ
 
 ## What it shows
 
-The `teamReviewer` target adds the `team-review-toolkit` plugin with the `review_checklist` tool, defines the `team-reviewer` agent preset, mounts the `review-policy` skill read-only and makes `team-reviewer` the default preset. The `baseline` target keeps the stock preset with only the model and permission rows, so the `stock-preset` scenario can compare the two.
+The `teamReviewer` target adds the `team-review-toolkit` plugin with the `review_checklist` tool, defines the `team-reviewer` agent preset, mounts the `review-policy` skill read-only and makes `team-reviewer` the default preset. The `baseline` target keeps the stock preset with only the model and permission rows, so the `stock-preset` scenario can compare the two; this comparison target serves only this example's demo and is not required config.
 
 ## Files and configuration
 
@@ -74,7 +74,7 @@ Run from this directory after the shared build in the [overview](../README.md).
    node ../../dist/cli.mjs stop --target teamReviewer --scenario custom-reviewer-preset
    ```
 
-   Done when `stop` exits 0 and prints `stopped <key>`.
+   Done when `stop` exits 0 and prints `stopped <slug> (target <target>, scenario <scenario>)`.
 
 To compare the stock preset, run `node ../../dist/cli.mjs prepare --target baseline --scenario stock-preset`, verify it with the verification skill, then stop it with `node ../../dist/cli.mjs stop --target baseline --scenario stock-preset`.
 

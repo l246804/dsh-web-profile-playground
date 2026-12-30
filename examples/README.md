@@ -17,7 +17,7 @@ This page covers what every example shares. The root [README](../README.md) owns
 
 - **Host**: Node satisfying `engines.node`, `dsh` on `PATH` (or `DSH_BIN` set), and a Docker-compatible CLI. See [Requirements](../README.md#quick-start) in the root README.
 - **Build once from the repository root**: run `vp install && vp run build` to build `dist/`, then `node dist/cli.mjs image build` to build the worker image. Run `image build` again after upgrading host `dsh`.
-- **Workers**: give each worker its own browser session. Follow the verification skill below to prepare, drive, collect evidence and stop workers.
+- **Workers**: give each worker its own browser session and browser automation capability, and follow the verification skill below to prepare, drive, collect evidence and stop workers.
 
 ### Calling the CLI in this repository
 
@@ -56,4 +56,4 @@ The core CLI reads none of these. They are read only by the example configs and 
 
 ### Relative paths and archives
 
-Paths written inside an example's config resolve relative to that config's directory (`stateDir`, `scenarios` globs, `profile.packages`, asset sources and `mounts.source`). `--reset` archives the old worker directory under `stateDir/archive/` before rebuilding. Each example directory's `.gitignore` covers its `.dsh-playground/` state and generated files such as `.env`, `vendor/`, `prepare.json` and `report.json`.
+Paths written inside an example's config resolve relative to that config's directory (`stateDir`, `scenarios` globs, `profile.packages`, asset sources and `mounts.source`). Worker directories live at `stateDir/workers/<slug>/`; `--reset` archives the old worker directory under `stateDir/archive/<slug>/<timestamp>/` before rebuilding. Each example directory's `.gitignore` covers its `.dsh-playground/` state and generated files such as `.env`, `vendor/`, `prepare.json` and `report.json`.

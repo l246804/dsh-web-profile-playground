@@ -13,7 +13,7 @@
 ## 文件与配置
 
 - `playground.config.ts`：加载本目录 `.env`，用 `PLAYGROUND_CONTAINER_COMMAND` 组装 `runtime.containerCommand`，并注册 `targets` 与 `./scenarios/*.ts` 匹配规则。
-- `targets.ts`：定义空配置的 `baseline` 与 `unattended`。`unattended` 声明 `env` `${DEEPSEEK_API_KEY}`，并应用 `modelPatch` 和 `unattendedApprovalPatch`。
+- `targets.ts`：定义空配置的 `baseline` 与 `unattended`。`baseline` 只用于手动查看空白环境，不是场景运行必需。`unattended` 声明 `env` `${DEEPSEEK_API_KEY}`，并应用 `modelPatch` 和 `unattendedApprovalPatch`。
 - `patches.ts`：`modelPatch` 把 `agent-default-model` 设为 `deepseek-official` / `deepseek-flash`，`reasoningEffort` 设为 `"low"`。`unattendedApprovalPatch` 把 `approval` 的 `policy` 设为 `"never"`，并把 `permission` 的默认预设设为 `unattended`（`sandbox: "workspace-write"`、`approval: "never"`）。文件末尾有以注释形式给出的 `llm-pi-ai` 网关行。
 - `scenarios/workspace-note.ts`：id 为 `workspace-note`；预置 `README.md`、`notes/todo.md` 和 `fixtures/sample.txt`，前两个步骤带 `screenshot: "after"` 标记，再让新建会话列出并读取这些文件。
 - `scenarios/settings-page.ts`：id 为 `settings-page`；检查设置页的模型路由与默认权限预设。
@@ -31,7 +31,7 @@
    node ../../dist/cli.mjs prepare --target unattended --scenario workspace-note
    ```
 
-   完成标志：`prepare` 退出码为 0，并打印 `worker <key>: <url>`。
+   完成标志：`prepare` 退出码为 0，并打印 `worker <slug>: <url>`，`slug` 为 `unattended--workspace-note`。
 
 3. 按[验证技能](../../skills/dsh-web-profile-playground/SKILL.zh.md)驱动页面并判定场景。
    完成标志：每个 `rubric` 项都有结论和证据指针。
@@ -42,7 +42,7 @@
    node ../../dist/cli.mjs stop --target unattended --scenario workspace-note
    ```
 
-   完成标志：`stop` 退出码为 0，并打印 `stopped <key>`。
+   完成标志：`stop` 退出码为 0，并打印 `stopped <slug> (target <target>, scenario <scenario>)`。
 
 要跑设置页检查，把上述命令里的 `--scenario` 换成 `settings-page`。
 

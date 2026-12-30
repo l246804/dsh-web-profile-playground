@@ -8,7 +8,7 @@
 
 ## 演示内容
 
-`teamReviewer` 目标加入带 `review_checklist` 工具的 `team-review-toolkit` 插件，定义 `team-reviewer` 智能体预设，只读挂载 `review-policy` 技能，并把 `team-reviewer` 设为默认预设。`baseline` 目标保留出厂预设，只加模型与权限行，因此 `stock-preset` 场景可以对比两者。
+`teamReviewer` 目标加入带 `review_checklist` 工具的 `team-review-toolkit` 插件，定义 `team-reviewer` 智能体预设，只读挂载 `review-policy` 技能，并把 `team-reviewer` 设为默认预设。`baseline` 目标保留出厂预设，只加模型与权限行，因此 `stock-preset` 场景可以对比两者；这个对照目标只服务于本示例的演示，不是通用必需配置。
 
 ## 文件与配置
 
@@ -74,7 +74,7 @@
    node ../../dist/cli.mjs stop --target teamReviewer --scenario custom-reviewer-preset
    ```
 
-   完成标志：`stop` 退出码为 0，并打印 `stopped <key>`。
+   完成标志：`stop` 退出码为 0，并打印 `stopped <slug> (target <target>, scenario <scenario>)`。
 
 要对比出厂预设，先执行 `node ../../dist/cli.mjs prepare --target baseline --scenario stock-preset`，按验证技能完成验证，再执行 `node ../../dist/cli.mjs stop --target baseline --scenario stock-preset` 停止。
 

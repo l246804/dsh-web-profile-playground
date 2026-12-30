@@ -2,13 +2,13 @@
 
 <p>English · <a href="./README.zh.md">中文</a></p>
 
-A manual preview example with `clean` and `seeded` targets.
+A manual preview example with `clean` and `seeded` targets and symmetric `prepare` and `stop` commands.
 
 Shared prerequisites and CLI entry points are in the [Examples overview](../README.md).
 
 ## What it shows
 
-Start either target without `--scenario`, open the returned page and explore it yourself. `clean` starts from the bare isolation baseline. `seeded` adds workspace files, DSH home files, a container OS home dotfile, a profile patch and credentials.
+Start either target without `--scenario`, open the returned page and explore it yourself. `clean` starts from the bare isolation baseline. `seeded` adds workspace files, DSH home files, a container OS home dotfile, a profile patch and credentials. The two targets cover the two starting states manual previews usually need; declare just one of them when you do not need a baseline comparison.
 
 ## Files and configuration
 
@@ -33,7 +33,7 @@ To try another default model, uncomment the `agent-default-model` row in `target
 
 ## Run and verify
 
-Run from this directory after the shared build in the [overview](../README.md).
+Run from this directory after the shared build in the [overview](../README.md). `prepare` and `stop` pair up with the same `--target` argument:
 
 1. Start the target without `--scenario`:
 
@@ -41,7 +41,7 @@ Run from this directory after the shared build in the [overview](../README.md).
    node ../../dist/cli.mjs prepare --target clean
    ```
 
-   Done when `prepare` prints `worker <key>: <url>` and exits 0.
+   Done when `prepare` prints `worker <slug>: <url>` and exits 0; the `clean` target's `slug` is `clean`.
 
 2. Open the URL in a browser and operate the page yourself.
    Done when the page loads and shows the workspace for the chosen target.
@@ -52,12 +52,27 @@ Run from this directory after the shared build in the [overview](../README.md).
    node ../../dist/cli.mjs stop --target clean
    ```
 
-   Done when `stop` exits 0 and prints `stopped <key>`.
+   Done when `stop` exits 0 and prints `stopped <slug> (target <target>, scenario -)`.
 
-4. To rebuild a worker while keeping its old files, add `--reset` to `prepare`. The previous worker directory moves under `stateDir/archive/` first.
+4. To rebuild a worker while keeping its old files, add `--reset` to `prepare`. The previous worker directory moves to `stateDir/archive/<slug>/<timestamp>/` first.
    Done when `prepare` prints the new URL and, when an old worker existed, an `archived <path>` line.
 
-Run the same commands with `--target seeded` for the seeded environment.
+Run the same commands with `--target seeded` for the seeded environment; its `slug` becomes `seeded` and `stop` takes `--target seeded` too.
+
+### Paired scripts in your own project
+
+After copying this example into a project that has `dsh-web-profile-playground` installed, add paired scripts to that project's `package.json` `scripts` (start and stop take the same arguments):
+
+```json
+{
+  "scripts": {
+    "playground:prepare": "dsh-wpp prepare --config ./playground.config.ts",
+    "playground:stop": "dsh-wpp stop --config ./playground.config.ts"
+  }
+}
+```
+
+Use `pnpm run playground:prepare --target clean` to start and `pnpm run playground:stop --target clean` to stop. The example directory in this repository does not ship its own `package.json`, so run the `node ../../dist/cli.mjs` commands above directly here.
 
 ## Model credentials
 

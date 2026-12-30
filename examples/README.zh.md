@@ -17,7 +17,7 @@
 
 - **宿主机**：Node 满足 `engines.node`，有 `dsh` 命令或已设置 `DSH_BIN`，并有 Docker 兼容命令行工具。详见根目录说明的[环境要求](../README.zh.md#quick-start)。
 - **在仓库根目录构建一次**：执行 `vp install && vp run build` 构建 `dist/`，再执行 `node dist/cli.mjs image build` 构建工作实例镜像。升级宿主机 `dsh` 后重新执行 `image build`。
-- **工作实例**：给每个工作实例分配独立的浏览器会话，并按下方验证技能完成准备、页面操作、取证与停止。
+- **工作实例**：给每个工作实例分配独立的浏览器会话和浏览器自动化能力，并按下方验证技能完成准备、页面操作、取证与停止。
 
 ### 在本仓库中调用命令行
 
@@ -56,4 +56,4 @@ node dist/cli.mjs list --config examples/01-manual-preview/playground.config.ts
 
 ### 相对路径与归档
 
-示例配置里的相对路径都相对于该配置文件所在目录解析，包括 `stateDir`、`scenarios` 匹配规则、`profile.packages`、素材源路径和 `mounts.source`。`--reset` 会在重建前把旧工作实例目录归档到 `stateDir/archive/` 下。每个示例目录的 `.gitignore` 都覆盖了 `.dsh-playground/` 状态目录和生成文件，例如 `.env`、`vendor/`、`prepare.json` 与 `report.json`。
+示例配置里的相对路径都相对于该配置文件所在目录解析，包括 `stateDir`、`scenarios` 匹配规则、`profile.packages`、素材源路径和 `mounts.source`。工作实例目录是 `stateDir/workers/<slug>/`；`--reset` 会在重建前把旧工作实例目录归档到 `stateDir/archive/<slug>/<timestamp>/` 下。每个示例目录的 `.gitignore` 都覆盖了 `.dsh-playground/` 状态目录和生成文件，例如 `.env`、`vendor/`、`prepare.json` 与 `report.json`。

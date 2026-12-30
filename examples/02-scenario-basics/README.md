@@ -13,7 +13,7 @@ Shared prerequisites and CLI entry points are in the [Examples overview](../READ
 ## Files and configuration
 
 - `playground.config.ts`: loads this directory's `.env`, builds `runtime.containerCommand` from `PLAYGROUND_CONTAINER_COMMAND`, and registers `targets` and the `./scenarios/*.ts` glob.
-- `targets.ts`: `baseline` (empty) and `unattended`. `unattended` declares `env` `${DEEPSEEK_API_KEY}` and applies `modelPatch` plus `unattendedApprovalPatch`.
+- `targets.ts`: `baseline` (empty) and `unattended`. `baseline` serves only manual looks at an empty environment and is not required for scenario runs. `unattended` declares `env` `${DEEPSEEK_API_KEY}` and applies `modelPatch` plus `unattendedApprovalPatch`.
 - `patches.ts`: `modelPatch` sets `agent-default-model` to `deepseek-official` / `deepseek-flash` with `reasoningEffort: "low"`. `unattendedApprovalPatch` sets `approval` `policy: "never"` and the `permission` default preset `unattended` (`sandbox: "workspace-write"`, `approval: "never"`). The file ends with a commented `llm-pi-ai` gateway row.
 - `scenarios/workspace-note.ts`: id `workspace-note`; seeds `README.md`, `notes/todo.md` and `fixtures/sample.txt`, with `screenshot: "after"` on the first two steps, then asks a new session to list and read those files.
 - `scenarios/settings-page.ts`: id `settings-page`; checks the Settings page model route and default permission preset.
@@ -31,7 +31,7 @@ Run from this directory after the shared build in the [overview](../README.md).
    node ../../dist/cli.mjs prepare --target unattended --scenario workspace-note
    ```
 
-   Done when `prepare` prints `worker <key>: <url>` and exits 0.
+   Done when `prepare` prints `worker <slug>: <url>` and exits 0, with `slug` equal to `unattended--workspace-note`.
 
 3. Drive the page and judge the scenario with the [verification skill](../../skills/dsh-web-profile-playground/SKILL.md).
    Done when every `rubric` item has a verdict and an evidence pointer.
@@ -42,7 +42,7 @@ Run from this directory after the shared build in the [overview](../README.md).
    node ../../dist/cli.mjs stop --target unattended --scenario workspace-note
    ```
 
-   Done when `stop` exits 0 and prints `stopped <key>`.
+   Done when `stop` exits 0 and prints `stopped <slug> (target <target>, scenario <scenario>)`.
 
 To run the settings check, use `settings-page` as the `--scenario` value in the same commands.
 

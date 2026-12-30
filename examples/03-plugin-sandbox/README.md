@@ -8,7 +8,7 @@ Shared prerequisites and CLI entry points are in the [Examples overview](../READ
 
 ## What it shows
 
-`playground.config.ts` defines two targets. `withPlugin` preinstalls the packed `dsh-playground-hello` tarball via `profile.packages`; `baseline` starts empty for comparison. The `plugin-installed` scenario runs only on `withPlugin` and checks that the plugin manager lists the plugin as installed and enabled.
+`playground.config.ts` defines two targets. `withPlugin` preinstalls the packed `dsh-playground-hello` tarball via `profile.packages`; `baseline` starts empty for this example's manual install and comparison demo and is not required config. The `plugin-installed` scenario runs only on `withPlugin` and checks that the plugin manager lists the plugin as installed and enabled.
 
 ## Files and configuration
 
@@ -35,7 +35,7 @@ Run from this directory after the shared build in the [overview](../README.md).
    node ../../dist/cli.mjs prepare --target withPlugin --scenario plugin-installed
    ```
 
-   Done when `prepare` prints `worker <key>: <url>` and exits 0.
+   Done when `prepare` prints `worker <slug>: <url>` and exits 0, with `slug` equal to `withPlugin--plugin-installed`.
 
 3. Drive and verify the scenario with the [verification skill](../../skills/dsh-web-profile-playground/SKILL.md).
    Done when every `rubric` item has a verdict and an evidence pointer.
@@ -46,7 +46,7 @@ Run from this directory after the shared build in the [overview](../README.md).
    node ../../dist/cli.mjs stop --target withPlugin --scenario plugin-installed
    ```
 
-   Done when `stop` exits 0 and prints `stopped <key>`.
+   Done when `stop` exits 0 and prints `stopped <slug> (target <target>, scenario <scenario>)`.
 
 To preview the same config without the plugin, start `baseline` without `--scenario` with `node ../../dist/cli.mjs prepare --target baseline` and stop it with `node ../../dist/cli.mjs stop --target baseline`.
 
@@ -57,7 +57,7 @@ Generated `vendor/*.tgz` files and `.dsh-playground/` are listed in this directo
 The worker image includes `pnpm` and `git`, and the container mounts `$DSH_HOME`, the OS home directory and `/dsh/tmp` read-write, so installing a local tarball in the Web plugin manager needs no container restart.
 
 1. Start the `baseline` target without `--scenario` and read the worker URL and `dshHome` host path from the `prepare` output.
-   Done when the output includes the `worker <key>: <url>` line and the `dshHome <path>` line.
+   Done when the output includes the `worker <slug>: <url>` line and the `dshHome <path>` line.
 2. Copy the packed tarball from `vendor/` into that host `dshHome` directory. Inside the container it appears under `$DSH_HOME`.
    Done when the tarball exists in `dshHome`.
 3. Open the plugin manager page at the worker URL, choose to install from a local package, and enter the tarball path under `$DSH_HOME`.

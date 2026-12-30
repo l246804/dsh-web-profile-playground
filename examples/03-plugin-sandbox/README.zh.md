@@ -8,7 +8,7 @@
 
 ## 演示内容
 
-`playground.config.ts` 定义两个目标。`withPlugin` 通过 `profile.packages` 预装打包好的 `dsh-playground-hello` 安装包；`baseline` 从空配置启动用于对比。`plugin-installed` 场景只在 `withPlugin` 上运行，检查插件管理页把插件列为已安装且已启用。
+`playground.config.ts` 定义两个目标。`withPlugin` 通过 `profile.packages` 预装打包好的 `dsh-playground-hello` 安装包；`baseline` 从空配置启动，用于本示例的手动安装与对比演示，不是通用必需配置。`plugin-installed` 场景只在 `withPlugin` 上运行，检查插件管理页把插件列为已安装且已启用。
 
 ## 文件与配置
 
@@ -35,7 +35,7 @@
    node ../../dist/cli.mjs prepare --target withPlugin --scenario plugin-installed
    ```
 
-   完成标志：`prepare` 退出码为 0，并打印 `worker <key>: <url>`。
+   完成标志：`prepare` 退出码为 0，并打印 `worker <slug>: <url>`，`slug` 为 `withPlugin--plugin-installed`。
 
 3. 按[验证技能](../../skills/dsh-web-profile-playground/SKILL.zh.md)驱动并验证场景。
    完成标志：每个 `rubric` 项都有结论和证据指针。
@@ -46,7 +46,7 @@
    node ../../dist/cli.mjs stop --target withPlugin --scenario plugin-installed
    ```
 
-   完成标志：`stop` 退出码为 0，并打印 `stopped <key>`。
+   完成标志：`stop` 退出码为 0，并打印 `stopped <slug> (target <target>, scenario <scenario>)`。
 
 要查看同一配置在不装插件时的表现，不带 `--scenario` 执行 `node ../../dist/cli.mjs prepare --target baseline`，再用 `node ../../dist/cli.mjs stop --target baseline` 停止。
 
@@ -57,7 +57,7 @@
 工作实例镜像自带 `pnpm` 和 `git`，容器内的 `$DSH_HOME`、操作系统家目录和 `/dsh/tmp` 都是可写挂载，因此在 Web 插件管理页安装本地包不需要重启容器。
 
 1. 不带 `--scenario` 启动 `baseline` 目标，从 `prepare` 输出中读取实例网址和 `dshHome` 的宿主机路径。
-   完成标志：输出里有 `worker <key>: <url>` 行和 `dshHome <path>` 行。
+   完成标志：输出里有 `worker <slug>: <url>` 行和 `dshHome <path>` 行。
 2. 把 `vendor/` 下打包好的安装包复制进该宿主机 `dshHome` 目录，它在容器内对应 `$DSH_HOME`。
    完成标志：安装包文件出现在该 `dshHome` 目录中。
 3. 打开实例网址进入插件管理页，选择从本地包安装，填该安装包在容器内 `$DSH_HOME` 下的路径。

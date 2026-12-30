@@ -33,7 +33,6 @@ if (!envelope || envelope.ok !== true || envelope.command !== "prepare" || !enve
   fail(`expected a successful prepare --json envelope in ${inputPath}`);
 }
 
-const { key } = envelope.data;
 const url = envelope.data.url;
 if (typeof url !== "string" || url === "") {
   fail(`prepare JSON has no data.url; run prepare --json > prepare.json with the worker URL`);
@@ -215,7 +214,7 @@ if (sessions.length === 0) {
 
 const report = {
   generatedAt: new Date().toISOString(),
-  worker: { key, url },
+  worker: { url },
   sessionCount: sessions.length,
   blankFallback: nonBlank.length === 0,
   sessions,
