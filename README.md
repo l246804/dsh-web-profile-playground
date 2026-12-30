@@ -1,67 +1,84 @@
-<a id="top"></a>
 <div align="center">
+  <img src="./docs/assets/logo/logo.svg" width="128" alt="dsh-web-profile-playground logo" />
 
-<h1>dsh-web-profile-playground</h1>
+  <h1>dsh-web-profile-playground</h1>
 
-<p><strong>Run real DeepSeek Harness web profile scenarios in isolated containers.</strong></p>
+  <p><strong>Run real DeepSeek Harness web profiles in isolated, clean containers without affecting the host's DSH setup.</strong></p>
 
-<p>English · <a href="./README.zh.md">中文</a></p>
+  <p>English · <a href="./README.zh.md">中文</a></p>
 
-<p>
-  <a href="https://www.npmjs.com/package/dsh-web-profile-playground"><img src="https://img.shields.io/npm/v/dsh-web-profile-playground?style=flat-square&colorA=080f12&colorB=1fa669" alt="npm version" /></a>
-  <a href="https://github.com/l246804/dsh-web-profile-playground/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/l246804/dsh-web-profile-playground/ci.yml?style=flat-square&label=CI" alt="CI" /></a>
-  <a href="https://github.com/deepseek-ai/deepseek-harness"><img src="https://img.shields.io/badge/dsh-%3E%3D0.4.0--rc.1-1f6feb?style=flat-square" alt="dsh >=0.4.0-rc.1" /></a>
-  <a href="./LICENSE"><img src="https://img.shields.io/npm/l/dsh-web-profile-playground?style=flat-square&colorA=080f12&colorB=1fa669" alt="license" /></a>
-</p>
+  <p>
+    <a href="https://www.npmjs.com/package/dsh-web-profile-playground"><img src="https://img.shields.io/npm/v/dsh-web-profile-playground?style=flat-square&colorA=080f12&colorB=1fa669" alt="npm version" /></a>
+    <a href="https://github.com/l246804/dsh-web-profile-playground/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/l246804/dsh-web-profile-playground/ci.yml?style=flat-square&label=CI" alt="CI" /></a>
+    <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%5E24.22.3%20%7C%7C%20%3E%3D26.13.1-1fa669?style=flat-square" alt="Node version" /></a>
+    <a href="https://github.com/deepseek-ai/deepseek-harness"><img src="https://img.shields.io/badge/dsh-%3E%3D0.4.0--rc.1-1f6feb?style=flat-square" alt="dsh version" /></a>
+    <a href="./LICENSE"><img src="https://img.shields.io/npm/l/dsh-web-profile-playground?style=flat-square&colorA=080f12&colorB=1fa669" alt="license" /></a>
+  </p>
 
-<p>
-  <a href="#overview">Overview</a> ·
-  <a href="#quick-start">Quick start</a> ·
-  <a href="#how-verification-works">How verification works</a> ·
-  <a href="#cli-contract">CLI contract</a> ·
-  <a href="#examples">Examples</a> ·
-  <a href="#configuration">Configuration</a> ·
-  <a href="#containers-and-runtimes">Containers</a> ·
-  <a href="#contributing">Contributing</a>
-</p>
-
+  <p>
+    <a href="#overview">✨ Overview</a> ·
+    <a href="#quick-start">🚀 Quick start</a> ·
+    <a href="#how-verification-works">🧪 Verification skill</a> ·
+    <a href="#configuration">⚙️ Configuration</a> ·
+    <a href="#cli-contract">⌨️ CLI contract</a> ·
+    <a href="#examples">📦 Examples</a> ·
+    <a href="#containers-and-runtimes">🐳 Containers & network</a>
+  </p>
 </div>
 
 ---
 
+`dsh-web-profile-playground` starts real DeepSeek Harness (`dsh`) `web` profiles inside isolated containers, seeded from a named target and optionally checked by scenarios. The playground only prepares and stops environments. You or your agent drive the page, collect evidence, and judge the results.
+
+- **Never touches the host DSH setup**: plugin installs, `patch` edits, and session data stay inside the container and a dedicated host folder (`<stateDir>/<key>/`). Your local `$DSH_HOME` and active profiles stay untouched.
+- **Clean screenshots safe to share**: every worker starts with a fresh home, empty session history, and its own workspace. No personal avatar, nickname, API keys, or past conversations from your host DSH appear on the page.
+- **Matches host DSH version**: images are built for the exact version reported by host `dsh --version`.
+- **Evidence is never deleted**: `stop` keeps files on disk, and `prepare --reset` archives the old directory before rebuilding.
+
+> [!WARNING]
+> **Local project use only. Never install globally.** Install with `pnpm add -D dsh-web-profile-playground` into your project instead of `npm install -g` or `pnpm add -g`.
+> Do not run bare `npx dsh-playground` in a directory without this package installed: npm hosts an unrelated package named `dsh-playground`, so `npx` would download and run the wrong program.
+
 <a id="overview"></a>
-## Overview
+## ✨ Overview
 
-**dsh-web-profile-playground** prepares isolated DeepSeek Harness (`dsh`) `web` profile workers for plugin authors. Each worker runs in its own container, seeded from a named target and an optional scenario, and returns a reachable URL plus the host paths to its files.
-
-The playground prepares environments. It does not drive a browser, score a run or define a report format. You (or your AI agent) drive the page and judge against the scenario's `rubric`.
-
-- **Real, not mocked.** Every worker runs the real DSH `web` profile from an image pinned to your host `dsh --version`.
-- **One seed model.** Targets and scenarios share the same fields for plugin packages, loader patch rows, files, environment variables and read-only mounts.
-- **Agent-friendly.** A single-line `--json` CLI contract and a bundled verification skill work with your own browser tools.
-- **Evidence preserved.** `stop` keeps all files; `prepare --reset` archives the old worker directory before rebuilding.
+| Term | Meaning |
+| --- | --- |
+| **Target** (`targets`) | A named starting state: which plugin packages to preinstall, `patch` rows, files, and environment variables. |
+| **Scenario** (`defineScenario`) | A named check with `id`, `steps`, `rubric`, and optional `targets` restrictions. A scenario can also add its own seed fields. |
+| **Worker** | One isolated container instance started by `prepare`, identified by `(config file, target, scenario)`. A run without a scenario and a scenario run on the same target are two different workers. |
+| **Skill** | A bundled skill document that teaches an agent how to start workers, drive pages, take complete screenshots, query session evidence, and judge a `rubric`. |
 
 <a id="quick-start"></a>
-## Quick start
+## 🚀 Quick start
 
-Prerequisites:
+### Requirements
 
-- Node matching `engines.node` in this package.
-- `dsh` on `PATH` (or pointed to by `DSH_BIN`). Images are built for the exact `dsh --version` found.
-- A Docker-compatible CLI (`docker` by default; `podman` or `nerdctl` via `runtime.containerCommand`).
+| Dependency | Requirement |
+| --- | --- |
+| Node.js | `^24.22.3` or `>=26.13.1` |
+| DeepSeek Harness | `dsh` on `PATH` (`dsh --version` works), or `DSH_BIN` pointing to it |
+| Container runtime | Docker by default; Podman or nerdctl can be configured in the config file |
 
-Install the package **as a dev dependency in the project that holds `playground.config.ts`**, so `import { defineConfig } from "dsh-web-profile-playground"` resolves there:
+Run `doctor` after installing the package to check all three automatically.
+
+> [!NOTE]
+> Examples below use `pnpm`. If your project uses `npm`, substitute your package manager commands (`npm install -D` for `pnpm add -D`, and `npm exec --` for `pnpm exec`). Never use bare `npx dsh-playground`.
+
+### 1. Install and create `playground/`
+
+Keep playground files in a dedicated `playground/` directory inside your project. Every relative path in the config (state directory, `.env`, scenario globs, plugin packages, and asset paths) resolves relative to the **config file's directory**, regardless of where you run the command from. Putting the config in `playground/` keeps runtime state (`playground/.dsh-playground/`) and `.env` inside that folder and out of your project root.
+
+Run in your project root:
 
 ```sh
 pnpm add -D dsh-web-profile-playground
-# or: npm install -D dsh-web-profile-playground
+mkdir -p playground/scenarios
 ```
 
-Add `"type": "module"` to your `package.json` so Node loads `.ts` config and scenario files without a typeless-package warning. Below, `dsh-playground` means `pnpm exec dsh-playground` or `npx dsh-playground` in that project.
+Make sure the project's `package.json` has `"type": "module"` so Node can load `.ts` config and scenario files cleanly.
 
-If you only want to run CLI commands without installing the package locally, use `npx --package=dsh-web-profile-playground dsh-playground ...` (or a global `npm install -g dsh-web-profile-playground` for the binary). Note that `npx dsh-playground` alone resolves a different npm package name and will not run this CLI, and a global-only install cannot satisfy bare imports inside `playground.config.ts`.
-
-Create `playground.config.ts` in your project:
+Create `playground/playground.config.ts` (`clean` and `local` are custom target names we chose for this example):
 
 ```ts
 import { defineConfig } from "dsh-web-profile-playground";
@@ -69,179 +86,294 @@ import { defineConfig } from "dsh-web-profile-playground";
 export default defineConfig({
   runtime: { containerCommand: ["docker"] },
   targets: {
-    dev: {
+    clean: {},
+    local: {
       env: { DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY}" },
-      workspace: { files: { "README.md": "# Hello\n" } },
+      workspace: {
+        files: { "README.md": "# Playground workspace\n" },
+      },
+      profile: {
+        patch: [
+          { id: "locale", name: "@deepseek-ai/dsh-client-locale", config: { preference: "zh" } },
+        ],
+      },
     },
   },
   scenarios: ["./scenarios/*.ts"],
 });
 ```
 
-Create `scenarios/hello.ts`:
+The two targets differ in what they seed: `clean` is an empty baseline (`{}`) with no plugins or API key, suited to pure UI checks; `local` seeds a workspace `README.md`, switches the UI to Chinese, and passes your host `DEEPSEEK_API_KEY` into the container, suited to model conversation tests.
+
+To run a scenario, create `playground/scenarios/hello.ts`:
 
 ```ts
 import { defineScenario } from "dsh-web-profile-playground";
 
 export default defineScenario({
   id: "hello",
-  steps: [{ text: "Open the Web UI and confirm README.md is present in the workspace.", screenshot: "after" }],
+  steps: [
+    {
+      text: "Open the Web UI and confirm README.md is present in the workspace.",
+      screenshot: "after",
+    },
+  ],
   rubric: "Pass when README.md appears in the default workspace.",
-  targets: ["dev"],
+  targets: ["clean"],
 });
 ```
 
-Build the worker image once for your host DSH version, then prepare and stop a worker:
+A scenario's `targets` field restricts which targets it may run on. Writing `["clean"]` allows it to run only on the `clean` target; omitting `targets` allows it on any target.
+
+### 2. Manual preview (open the page yourself)
+
+`prepare` without `--scenario` applies only the target's starting state and does not run scenario steps. It prints a URL with an auth token that you can open in your browser to click around, install plugins, or walk through a flow by hand.
+
+Run from your project root:
 
 ```sh
-export DEEPSEEK_API_KEY=...
-dsh-playground doctor
-dsh-playground image build
-dsh-playground prepare --target dev --scenario hello --json
-dsh-playground stop --target dev --scenario hello
+# Build the worker image once for your host dsh version (re-run only after upgrading dsh)
+pnpm exec dsh-playground image build
+
+# Check environment and image readiness
+pnpm exec dsh-playground doctor --config playground/playground.config.ts --json
+
+# Start a manual preview on the clean target (pure UI)
+pnpm exec dsh-playground prepare --target clean --config playground/playground.config.ts --json
 ```
 
-`doctor` and `image build` also work before you create a config file; when no `playground.config.*` is present they default to `containerCommand: ["docker"]`. When you upgrade `dsh` on the host later, run `dsh-playground image build` once for the new version (see [Compatibility](#compatibility)).
+Or `cd` into `playground/` and omit `--config`:
 
-For a manual preview with no scenario, omit `--scenario`. Next, read the bundled verification skill (`data.skillPath`) to drive the scenario.
+```sh
+cd playground
+export DEEPSEEK_API_KEY=... # needed only when a target references ${DEEPSEEK_API_KEY}
+pnpm exec dsh-playground prepare --target local --json
+```
+
+Open the returned `data.url` in your browser. Stop it when you are done:
+
+```sh
+# Stop the manual preview on target clean
+pnpm exec dsh-playground stop --target clean --config playground/playground.config.ts
+
+# Or stop every worker of this config from inside playground/
+cd playground && pnpm exec dsh-playground stop --all
+```
+
+Rebuilding an existing worker requires `--reset` (the old directory is moved into `.dsh-playground/archive/` first). Add `playground/.dsh-playground/` and `playground/.env` to your project's `.gitignore`.
+
+### 3. Let an agent start a worker for ad-hoc UI verification
+
+When you have just changed a plugin's UI and have no formal scenario yet, you can hand the task straight to an agent to verify on its own. The prerequisite is that a **target is already configured**: the agent checks `targets` in your config for a target name (such as `local`), and asks you first if no suitable target exists instead of making one up.
+
+Send a prompt like this to your agent (it follows the ad-hoc UI verification mode in the [verification skill](#how-verification-works)):
+
+```text
+Read playground/playground.config.ts to confirm the target, then start a standalone playground worker
+on target local (without a scenario). Install and verify my plugin's UI in the plugin manager page,
+save screenshots as evidence, and stop the worker when finished.
+```
+
+The agent opens the worker in its own browser session, checks each item, takes complete screenshots, and cross-checks session evidence for actual tool calls before stopping the worker with `stop --target <name>`. Without `--scenario`, `stop` only stops the worker started without a scenario and leaves scenario workers on the same target running.
+
+### 4. Run scenarios
+
+When scenarios already define steps and criteria, run them via an agent or follow the skill:
+
+```sh
+pnpm exec dsh-playground prepare --target clean --scenario hello --config playground/playground.config.ts --json
+```
+
+An agent following the skill reads `steps` and `rubric` from `data.scenarioFile` and executes the steps in order (`rubric` stays with the verifier and is never sent to the session under test). It collects page screenshots and session evidence, gives each item a `pass`, `fail`, or `unverified` verdict, and stops the worker afterwards.
+
+> [!TIP]
+> If your target or scenario sends model messages, make sure the model credentials on the host are available first (for example `export DEEPSEEK_API_KEY=...` or `playground/.env`).
 
 <a id="how-verification-works"></a>
-## How verification works
+## 🧪 Verification skill
 
-The playbook for driving a worker, taking complete screenshots and reading session evidence lives in one file, shipped with this package at `skills/dsh-web-profile-playground/SKILL.md`. It is a plain Markdown file: reading it does not register a skill with any loader.
+The bundled verification skill is a playbook written for agents. It covers ad-hoc UI verification, scenario runs and manual previews, and explains how to take complete screenshots, query session evidence and judge `pass`, `fail` or `unverified` verdicts. Read the full text in [the verification skill](./skills/dsh-web-profile-playground/SKILL.md).
 
-1. **Read the playbook.** Run `dsh-playground list --json` (or `doctor` or `prepare`) and read `data.skillPath`. To remind a project's agent, add this line to the project's `AGENTS.md`:
+There are two ways to give the skill to an agent in your project:
 
-   ```md
-   Before checking a DSH web profile scenario, run `dsh-playground list --json` and read `data.skillPath`.
-   ```
+| Method | How to use it | Best for |
+| --- | --- | --- |
+| **Install with `skills`** (recommended) | Use the [`skills` CLI](https://www.npmjs.com/package/skills) to install into `.agents/skills/`. DSH discovers it as a named skill when you start a session in the project root. | Agents that should invoke the skill by name automatically. |
+| **Read with a read tool** | Run `pnpm exec dsh-playground skill` to print its path (`--zh` for the Chinese file, `--json` for JSON output) and let the agent read it. | Zero installation into skill directories; works with any agent harness. |
 
-2. **Prepare and verify.** Follow the skill's workflow: run `prepare --json`, read `scenarioFile` and `skillPath`, drive the page in a browser tool, judge each `rubric` item with evidence, and run `stop` when done. `rubric` is never sent to the session under test.
+Commands to install into project skills (run from your **project root**, never with `-g`):
 
-Optional: to have DSH load it as a named skill instead of reading it by path, copy or symlink `skills/dsh-web-profile-playground/` from this package into `.agents/skills/` in your project (or `~/.agents/skills/` globally).
+```sh
+# Option 1: sync from the installed npm package in node_modules (recommended)
+# --copy copies real files instead of symlinking so links never break when node_modules is cleaned
+npx skills sync --copy -y
 
-<a id="cli-contract"></a>
-## CLI contract
+# Option 2: install directly from the GitHub repository
+# -a universal writes only to .agents/skills/ instead of creating folders for dozens of agents
+npx skills add l246804/dsh-web-profile-playground --skill dsh-web-profile-playground -a universal -y
+```
 
-Every command accepts `--config <path>` (default: `playground.config.{ts,mts,js,mjs,cjs}` in the current directory) and `--json`.
+Three things to know:
+- After upgrading `dsh-web-profile-playground`, re-run `skills sync --copy -y` to refresh the files.
+- Never pass `-g` to `skills add`, because `-g` installs outside the project. Keep `-a universal` so only `.agents/skills/` is written.
+- Do not copy files manually out of `node_modules`. A manual copy never updates when you upgrade the package and drifts out of sync with the CLI. `dsh-playground skill` is the clean way to locate the bundled file.
 
-- **Output with `--json`:** exactly one JSON line on stdout for both success and failure, including argument errors such as unknown flags, missing `--target` or unknown subcommands. Human-readable progress and errors go to stderr.
-- **Output without `--json`:** human-readable text on stdout; error messages go to stderr.
-- **Help and version:** `--help` (or `-h`) prints help text on stdout and exits 0 (it does not emit JSON even if `--json` is passed). `dsh-playground --version` prints the package version.
+To remind an agent in your project to always use it, add one line to the project's `AGENTS.md`:
 
-### Commands and flags
-
-| Command | Required flags | Optional flags | Purpose |
-| --- | --- | --- | --- |
-| `doctor` | none | `--config` | Check Node (`engines.node`), container CLI, host `dsh --version`, worker image tag/version and pnpm in the image, and print `skillPath`. Works without a config file. |
-| `image build` | none | `--config` | Build the worker image from `docker/Dockerfile` tagged `dsh-playground:<host-dsh-version>-<arch>`. Works without a config file. |
-| `list` | none | `--config` | List scenarios matched by `config.scenarios` and workers recorded under `stateDir`. |
-| `prepare` | `--target <name>` | `--scenario <id>`, `--reset`, `--port <1-65535>`, `--config` | Validate seed inputs, start a worker and wait (up to 120 s) until its URL answers over HTTP. Without `--scenario` it is a manual preview. Existing workers require `--reset`. |
-| `stop` | `--target <name>` or `--all` | `--scenario <id>`, `--config` | Stop and remove the worker's container and mark it `stopped`. Keeps all files. Idempotent for an already-stopped worker. `--all` attempts every worker even if one fails, then exits with the first error. |
-
-Exit codes and error envelopes:
-
-| Outcome | `error.code` | Exit code | Meaning |
-| --- | --- | --- | --- |
-| Success | (no `error`) | 0 | `{ "ok": true, "command": "<name>", "data": { ... } }` |
-| Usage error | `USAGE` | 1 | Missing subcommand, unknown flag or subcommand, missing required flag, invalid `--port`, unknown target or scenario id, scenario not allowed for target, worker already exists without `--reset`, worker is busy in another playground process, worker does not exist on `stop` |
-| Config error | `CONFIG` | 1 | Missing `playground.config` for `list`/`prepare`/`stop` (or explicit `--config` file not found); `playground.config` or scenario fails schema validation; forbidden or escaping seed path, overlapping files, duplicate or reserved mount target; missing asset/package/mount source; unset `${VAR}` in `env`; corrupt `state.json` |
-| Environment error | `ENVIRONMENT` | 2 | Container CLI not runnable, `dsh` version unreadable, worker image missing or mismatched, profile setup container failed, `stop` cannot stop container, or an unexpected OS/command failure |
-| Startup failure | `START_FAILED` | 2 | Worker container exited before reporting its URL, or its URL did not answer HTTP within the timeout |
-| Internal error | `INTERNAL` | 1 | An unexpected error not covered above. Full stack trace is printed to stderr. |
-
-Failure envelopes are `{ "ok": false, "command": "<name>", "error": { "code", "message" } }`. Only `doctor` also includes `data: { checks, skillPath }` on failure so callers can see which environment check failed.
-
-Corrupted `state.json` handling: Playground never moves or deletes a worker directory whose `state.json` fails to parse, even under `prepare --reset`. The error message names the worker directory to move aside or remove manually so you can inspect its evidence first. Scenario lookup matches `scenario.id` in files matched by `scenarios`; every matched scenario file must itself be valid, so exclude draft files with a `!` glob pattern rather than leaving broken files alongside runnable ones.
-
-### Success `data` fields
-
-- **`doctor`:** `{ checks: [{ name, ok, detail }], skillPath }`. `checks` names are `node`, `containerCommand`, `dsh` and `image` (`image` is omitted if `dsh --version` or the container CLI failed).
-- **`image build`:** `{ image: "<tag>" }`.
-- **`list`:** `{ scenarios, workers, skillPath }`. Each entry of `scenarios` has `id`, `file` (absolute path) and `targets` (`string[] | null`). Each entry of `workers` has the worker's `state.json` fields (`version`, `key`, `target`, `scenario`, `status`, `containerName`, `url`, `error`, `createdAt`, `updatedAt`; optional fields appear only when set) plus `paths` (host directories including `home`, `dshHome`, `profileHome`, `documents`, `workspace`, `tmp`, `runtime`).
-- **`prepare`:**
-
-  | Field | Type | Meaning |
-  | --- | --- | --- |
-  | `key` | string | First 12 hex chars of the worker's sha256 key |
-  | `url` | string | Reachable `http://127.0.0.1:<host-port>/?token=...` URL (or `host` network loopback in host mode) |
-  | `workspace` | string | Host path to the default workspace (`<stateDir>/<key>/documents/deepseek-harness/default-workspace`) |
-  | `dshHome` | string | Host path to `$DSH_HOME` (`profiles/`, `storages/`, `.env`, `cordis.patch.yml` live here) |
-  | `home` | string | Host path to the container's OS user home (`HOME`) |
-  | `profileHome` | string | Host path to `$DSH_HOME/profiles/web` |
-  | `documents` | string | Host path to the `documents` mount |
-  | `stateFile` | string | Host path to `state.json` |
-  | `scenarioFile` | string \| null | Absolute path to the scenario file, or `null` for a manual preview |
-  | `skillPath` | string | Absolute path of the bundled verification `SKILL.md` |
-  | `warnings` | string[] | Best-effort lines matching `dsh: warning:` and failed/pending plugin entries seen in startup logs. Inspect the page and session evidence even when empty. |
-  | `archiveDir` | string (optional) | Present only when `--reset` moved a previous worker directory to `<stateDir>/archive/<key>-<timestamp>-<pid>` |
-
-- **`stop`:** `{ stopped: [ <worker state object as in list>, ... ] }`.
-
-Other environment notes:
-- **`DSH_BIN`** (optional environment variable): path or name of the host `dsh` binary used for version detection and image tag selection. Defaults to `dsh` on `PATH`. Container-internal `dsh` is unaffected.
-- **`DSH_HOST`** and **`DSH_PORT`** inside the container are managed by the playground. Core variables (`DSH_HOME`, `HOME`, `XDG_RUNTIME_DIR`, `TMPDIR`, `DSH_PORT`, `DSH_HOST`) cannot be overridden through `seed.env`.
-
-<a id="examples"></a>
-## Examples
-
-Four complete projects live under [examples/](./examples/README.md) (each directory has its own `playground.config.ts`):
-
-- [01-manual-preview](./examples/01-manual-preview/README.md) — manual preview without a scenario; `clean` and `seeded` targets.
-- [02-scenario-basics](./examples/02-scenario-basics/README.md) — two scenarios with `steps`, `rubric`, workspace seeds and screenshot markers.
-- [03-plugin-sandbox](./examples/03-plugin-sandbox/README.md) — installing plugin tarballs via `profile.packages` and installing plugins on a running page.
-- [04-custom-profile](./examples/04-custom-profile/README.md) — assembling a custom agent preset, custom tools and skills into a tailored profile, plus a plugin-side summary script.
+```md
+Before running or checking playground scenarios, invoke the `dsh-web-profile-playground` skill (or run `dsh-playground skill` and read the output file with a read tool).
+```
 
 <a id="configuration"></a>
-## Configuration
+## ⚙️ Configuration
 
-All config, target and scenario objects use strict schemas. Unknown or misspelled fields and invalid seed values fail during config or scenario loading (before any container is started) with the field path in the message.
+### Path and lookup rules
 
-- **`playground.config.ts`** exports a config created with `defineConfig()`:
-  - `runtime.containerCommand` (required): command array for a Docker-compatible CLI, e.g. `["docker"]`, `["podman"]` or `["nerdctl", "--namespace", "pg"]`.
-  - `runtime.stateDir` (optional, default `".dsh-playground"`): resolved relative to the config file directory.
-  - `runtime.networkMode` (optional, `"bridge"` default or `"host"`).
-  - `targets` (required): map of non-empty target names to Seed objects.
-  - `scenarios` (optional, default `[]`): glob patterns relative to the config directory, loaded with `tinyglobby` (`!` exclusions supported).
-- **Target and scenario seed fields** (a scenario is `{ id, steps, rubric, targets? }` plus the same optional Seed fields):
-  - `profile.packages`: plugin `.tgz` tarball paths relative to the config file's directory. Combined across target and scenario without duplicates. All listed tarballs must exist.
-  - `profile.patch`: Cordis loader patch rows (each row has `id` or a non-empty `insert` list, plus override fields such as `name`, `disabled`, `config`). Rows with the same `id` merge with the scenario row replacing the target row; id-less rows append in order.
-  - Four file roots with the same `{ files, assets }` shape: `workspace` (default workspace), `dshHome` (`$DSH_HOME`, `/dsh/dsh-home`), `home` (OS home, `/dsh/home`) and `profileHome` (`$DSH_HOME/profiles/web`).
-    - `files` maps relative destination paths to UTF-8 strings. `assets` maps destination paths to a source path relative to the config directory (string) or `{ source, readonly }` (`readonly` defaults to `false`). Asset files and directories are copied with symlinks dereferenced.
-    - Destination paths are normalized POSIX relative paths: `./notes.md` and `notes.md` are the same file. Paths must stay inside their root and may not overlap (a file cannot also be a directory prefix, e.g. `a` and `a/b.txt`).
-    - `dshHome` forbids `cordis.patch.yml` (use `profile.patch`). `profileHome` forbids `cordis.patch.yml` and `package.json` (use `profile.patch` and `profile.packages`).
-    - A destination path declared by both target and scenario throws `CONFIG` (including normalized duplicates and file/directory overlaps).
-  - `env`: string map of container environment variables. Every `${VAR}` (matching `[A-Za-z_][A-Za-z0-9_]*`) is replaced from the host environment; an unset variable fails with `CONFIG`. Target and scenario must not declare the same `env` key. A `.env` file next to `playground.config.ts` is loaded into the host process environment (without overriding already-set variables) before config and `env` evaluation.
-  - `mounts`: `{ source, target, readonly? }` list (`readonly` defaults to `true`). `source` is relative to the config directory and must exist. `target` must be a new top-level directory directly under `/dsh` (for example `/dsh/team-skills`), not `.`/`..`, not nested, and not containing `:`. Duplicate `target` values within one side or across target and scenario are rejected.
-- **Scenario files** export a default `defineScenario({ ... })` object: `id` (lowercase letters, digits, hyphens), `steps` (non-empty array of `{ text, screenshot?: "before" | "after" | "both" }`), `rubric` (string), optional `targets` (non-empty array of existing target names; when omitted the scenario applies to every target).
+- By default the CLI looks for `playground.config.{ts,mts,js,mjs,cjs}` in the **current working directory only** and does not search parent directories. Otherwise pass `--config <path>` after the subcommand.
+- `.env` beside the config file is loaded into the host environment without overwriting variables that are already set.
+- All relative paths in the config (`runtime.stateDir`, `scenarios`, `profile.packages`, `assets` sources, `mounts.source`) resolve relative to the **config file's directory**.
+- Every object uses strict validation. Unknown fields fail with `CONFIG` and the field path before any container starts.
 
-For exact types, use editor autocomplete on `defineConfig()` and `defineScenario()`, or read the exported TypeScript types (`PlaygroundConfig`, `Target`, `Scenario`, `Seed`).
+### Top-level fields
 
-<a id="compatibility"></a>
-### Compatibility
+Export your config with `defineConfig()`:
 
-`package.json` `engines.dsh` (`>=0.4.0-rc.1`) records the baseline this package was developed and tested against (`0.4.0-rc.1`). It is an informational baseline, not a runtime gate: the playground does not check `engines.dsh` at runtime. Worker images always build the exact version reported by host `dsh --version`. When you upgrade `dsh` on the host, run `dsh-playground image build` and run a minimal scenario to confirm behavior.
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `runtime.containerCommand` | `string[]` | required | Docker-compatible command array, e.g. `["docker"]`, `["podman"]`, or `["nerdctl", "--namespace", "pg"]`. |
+| `runtime.stateDir` | `string` | `".dsh-playground"` | Host directory for worker state, logs, and archives. |
+| `runtime.networkMode` | `"bridge" \| "host"` | `"bridge"` | Container network mode, see [Containers and network](#containers-and-runtimes). |
+| `targets` | `Record<string, Target>` | required | Map of non-empty target names to target seed fields. |
+| `scenarios` | `string[]` | `[]` | Glob patterns matching scenario files (`!` exclusions supported), relative to the config directory. |
 
-When wiring models:
-- Pass an API key with `env: { DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY}" }` or write `$DSH_HOME/.env` via `dshHome.files`. Do not put `DSH_HOME` in `.env`.
-- With `networkMode: "bridge"`, the container's `127.0.0.1` is the container itself. Point local host gateways at `http://host.docker.internal:<port>` (the CLI adds `--add-host host.docker.internal:host-gateway` in bridge mode). With `"host"` networking, `127.0.0.1` names the host. The CLI never rewrites your patch strings.
+### Target and scenario structure
+
+- **Target**: an object of optional seed fields. `{}` is a blank baseline.
+- **Scenario**: `defineScenario({ id, steps, rubric, targets?, ...seed })`.
+  - `id`: lowercase letters, digits, and hyphens (`^[a-z0-9-]+$`), unique among matched scenarios.
+  - `steps`: non-empty array of `{ text, screenshot? }`. `text` is the instruction for the verifier or the message for the session under test; `screenshot` is optional `"before"`, `"after"`, or `"both"`.
+  - `rubric`: non-empty string stating what evidence passes or fails.
+  - `targets`: optional array of target names this scenario is allowed to run on. Omit to allow all targets.
+
+### Seed fields
+
+Targets and scenarios share the same optional seed fields:
+
+| Field | Shape | Purpose |
+| --- | --- | --- |
+| `profile.packages` | `string[]` | Plugin `.tgz` tarball paths relative to the config directory (files must exist). Installed into the profile. |
+| `profile.patch` | `PatchRow[]` | Loader `patch` rows with `id` or `insert` list, plus optional `name`, `disabled`, `config`. Written to the profile layer so Settings and sessions agree. |
+| `workspace` | `{ files?, assets? }` | Default workspace files (container `/dsh/documents/deepseek-harness/default-workspace`). |
+| `dshHome` | `{ files?, assets? }` | Files under DSH home `$DSH_HOME` (`/dsh/dsh-home`), such as `.env` or `AGENTS.md`. |
+| `home` | `{ files?, assets? }` | Files under the container OS home `HOME` (`/dsh/home`). |
+| `profileHome` | `{ files?, assets? }` | Files under the Web profile directory (`$DSH_HOME/profiles/web`), written after profile setup. |
+| `env` | `Record<string, string>` | Environment variables for the container. `${VAR}` in values is replaced from host env (unset variables fail with `CONFIG`). |
+| `mounts` | `{ source, target, readonly? }[]` | Extra bind mounts. `readonly` defaults to `true`. |
+
+Constraints (all validated before touching containers):
+- `files` maps a relative path to a UTF-8 string. `assets` maps a relative destination to a source path string (relative to the config directory) or `{ source, readonly }` (where `readonly` defaults to `false` and applies only to the copied worker files). Symlinks are dereferenced to real content.
+- Destination paths cannot escape the root (`..`) or overlap as file and parent directory, nor collide with paths declared by the other side. Writing `cordis.patch.yml` directly in `dshHome` or `profileHome` is rejected (use `profile.patch`); writing `package.json` directly in `profileHome` is rejected (use `profile.packages`).
+- `mounts.target` must be a new top-level directory under `/dsh` (such as `/dsh/team-skills`). No nested paths, `.`, `..`, `:`, or `\`, and no collisions with built-in mounts (`/dsh/documents`, `/dsh/dsh-home`, `/dsh/home`, `/dsh/tmp`, `/dsh/runtime`). `mounts.source` must be an existing relative path inside the config directory, and cannot point to `/` or the config directory itself.
+- `env` cannot override core container variables (`DSH_HOME`, `HOME`, `XDG_RUNTIME_DIR`, `TMPDIR`, `DSH_PORT`, `DSH_HOST`).
+
+<a id="merge-rules"></a>
+### Merge rules
+
+When a scenario runs on a target, the target's seed applies first and the scenario's seed merges on top:
+
+| Field | Merge rule | Conflict (`CONFIG`) condition |
+| --- | --- | --- |
+| `profile.packages` | Concatenated and deduplicated. | — |
+| `profile.patch` | Scenario row with matching `id` replaces the target row in place; rows without `id` append in order. | — |
+| `files` / `assets` | Non-overlapping paths in the same root combine. | Both sides declare the same normalized path (`./a` equals `a`) or overlapping file/directory paths. |
+| `env` | Non-overlapping keys combine. | Both sides declare the same key. |
+| `mounts` | Different `target` values combine. | Both sides declare the same `target`. |
+
+Core isolation rows (disable `hmr` and `client-hmr`, set `workspace-controller.documentsDirectory` to `/dsh/documents`) are written to the global layer `$DSH_HOME/cordis.patch.yml`. A user `profile.patch` row with the same `id` wins (useful if you want to test HMR deliberately).
+
+If a worker's `state.json` is corrupt and cannot be parsed, the playground never moves or deletes it (even with `--reset`). It exits with `CONFIG` and puts the directory path in `error.message`; move or remove that directory yourself after checking the evidence.
+
+<a id="cli-contract"></a>
+## ⌨️ CLI contract
+
+### General rules
+
+- **With `--json`**: stdout is a single JSON line (including argument errors). Success is `{ "ok": true, "command": "<name>", "data": ... }` (exit 0). Failure is `{ "ok": false, "command": "<name>", "error": { "code", "message" } }` (`doctor` also includes `data: { checks }` on failure).
+- **Without `--json`**: stdout prints human-readable text; errors go to stderr.
+- **`--help` and `--version`**: print plain text and exit 0 (`--help` stays plain text even with `--json`). Running with no subcommand prints help and exits 1 (with `--json`, stdout gets a `USAGE` JSON line).
+- **Flag placement**: `--config` is a subcommand option and must come after the subcommand. All subcommands except `skill` accept `--config` and `--json`.
+
+### Commands
+
+| Command | Required | Optional | What it does | `data` on success |
+| --- | --- | --- | --- | --- |
+| `doctor` | — | `--config` | Checks Node (`engines.node`), container CLI, host `dsh --version`, and image tag/version/pnpm inside the image. Works without a config (defaults to `["docker"]`). | `{ checks: [{ name, ok, detail }] }` (`name` is `node`, `containerCommand`, `dsh`, plus `image` when the first checks pass) |
+| `image build` | — | `--config` | Builds image `dsh-playground:<host-dsh-version>-<arch>`. Works without a config. | `{ image }` |
+| `skill` | — | `--zh`, `--json` | Prints the bundled skill path (`SKILL.md` by default, `SKILL.zh.md` with `--zh`). No config or Docker needed. Prints plain path without `--json`. | `{ path }` |
+| `list` | — | `--config` | Lists matched scenarios and recorded workers in `stateDir` (does not list config `targets` keys). | `{ scenarios: [{ id, file, targets }], workers: [...] }` |
+| `prepare` | `--target <name>` | `--scenario <id>`, `--reset`, `--port <1-65535>`, `--config` | Validates seeds, starts a worker, and waits up to 120s for HTTP. Omit `--scenario` for ad-hoc UI checks or manual preview. Existing workers need `--reset`. | See `prepare` fields below |
+| `stop` | `--target <name>` or `--all` | `--scenario <id>`, `--config` | Stops and removes containers, marks them `stopped`, and keeps files. Without `--scenario` stops only the target's scenario-less worker; `--all` stops every worker for this config. Idempotent. | `{ stopped: [...] }` |
+
+Worker objects in `list` and `stop` contain `version`, `key`, `target`, `scenario`, `status` (`preparing` / `running` / `stopped` / `failed`), `containerName`, optional `url` and `error`, `createdAt`, `updatedAt`, and `paths` (host paths `root`, `stateFile`, `logFile`, `home`, `dshHome`, `profileHome`, `documents`, `workspace`, `tmp`, `runtime`).
+
+### Error codes
+
+| `error.code` | Exit | Typical causes |
+| --- | --- | --- |
+| `USAGE` | 1 | Unknown subcommand or flag, missing required flag, invalid `--port`, unknown target name (message lists valid targets), scenario not applicable to target, existing worker without `--reset`, worker locked by another process, passing `--target` with `--all`, or `stop` on a nonexistent worker. |
+| `CONFIG` | 1 | Missing or invalid config; scenario file missing default export, invalid schema, unknown `id`, duplicate `id`, or `targets` naming an unknown target; path escape/overlap/forbidden file/mount conflict; missing package tarball, asset, or mount source; unset `${VAR}` in `env`; corrupt `state.json`. |
+| `ENVIRONMENT` | 2 | Container CLI not runnable, unreadable `dsh --version`, missing or mismatched image, `doctor` failed, profile setup container failed, or `stop` failed to stop a container. |
+| `START_FAILED` | 2 | Container exited before printing a URL, or URL did not answer HTTP within the timeout. |
+| `INTERNAL` | 1 | Unexpected exceptions outside the above categories. Full stack trace goes to stderr. |
+
+### `prepare` `data` fields
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `key` | `string` | First 12 hex chars of the worker hash (computed from config file path, target, and scenario id). |
+| `url` | `string` | Host-reachable URL including `?token=...` auth token. |
+| `workspace` | `string` | Host path of the default workspace. |
+| `dshHome` | `string` | Host directory for container `$DSH_HOME` (`profiles/`, `storages/`, `.env` live here). |
+| `home` | `string` | Host directory for the container OS home. |
+| `profileHome` | `string` | Host directory for `$DSH_HOME/profiles/web`. |
+| `documents` | `string` | Host directory mounted at container `/dsh/documents`. |
+| `stateFile` | `string` | Host path of `state.json` (`web.log` sits in the same folder). |
+| `scenarioFile` | `string \| null` | Absolute scenario file path; `null` for runs without a scenario. |
+| `warnings` | `string[]` | Best-effort startup warnings from container logs. An empty list does not prove every `patch` applied. |
+| `archiveDir` | `string` | Present only when `--reset` archived an old worker directory. |
+
+<a id="examples"></a>
+## 📦 Examples
+
+Four complete, runnable projects live under the [Examples overview](./examples/README.md). Each directory is a standalone config:
+
+| Example | What it shows | Needs model key | Pack plugin first |
+| --- | --- | --- | --- |
+| [01 Manual preview](./examples/01-manual-preview/README.md) | Manual previews with `clean` and `seeded` targets (Chinese locale, permission preset, seeded files). | No | No |
+| [02 Scenario basics](./examples/02-scenario-basics/README.md) | Basic scenarios: steps, rubric, workspace seeds, screenshot markers, and Settings checks. | Yes | No |
+| [03 Plugin sandbox](./examples/03-plugin-sandbox/README.md) | Preinstalling plugin `.tgz` via `profile.packages`, or installing plugins in a running page. | Depends on steps | Yes (for preinstall) |
+| [04 Custom profile](./examples/04-custom-profile/README.md) | Custom agent preset, custom tool plugin, read-only team skills mount, and a plugin-side report script. | Yes | Yes |
 
 <a id="containers-and-runtimes"></a>
-## Containers and runtimes
+## 🐳 Containers and network
 
-The playground calls standard Docker-compatible CLI subcommands (`build`, `run`, `logs`, `inspect`, `image inspect`, `stop`, `rm`) with the binary and prefix flags from `runtime.containerCommand`. The Dockerfile (`docker/Dockerfile`) uses `node:24-slim` and installs `pnpm` (`PNPM_VERSION` build arg, default `12.15.0`) and `@deepseek-ai/dsh` (build arg `DSH_VERSION`) globally via `npm install -g`.
+- **Isolation**: containers run with a read-only root filesystem (`--read-only`), `--init`, `--cap-drop ALL`, and `no-new-privileges`. Only the worker's own directories and explicit `mounts` are mounted; your host DSH install, host `$DSH_HOME`, and user home are never mounted. On Linux they run as your host UID/GID.
+- **Network modes**:
+  - `bridge` (default): maps container port `8080` to `127.0.0.1:<hostPort>` and adds `host.docker.internal` pointing to the host. To reach a model gateway running on your host from a container, use `http://host.docker.internal:<port>/v1` (`127.0.0.1` inside a container is the container itself).
+  - `host`: uses host networking, so `127.0.0.1` points directly to the host.
+- **Docker, Podman, and nerdctl**: Docker is tested end to end. Podman and nerdctl can be set in `runtime.containerCommand`, though Rootless UID mapping and flags differ from Docker; run `doctor` and try a minimal target first.
+- **DSH version compatibility**: `engines.dsh` in `package.json` records the baseline version used for development and testing; it is not a runtime gate. Images are always built for host `dsh --version`. After upgrading host `dsh`, run `pnpm exec dsh-playground image build` once and run a simple scenario to confirm compatibility.
 
-- **Docker** is the runtime verified end to end by the tests and examples.
-- **Podman and nerdctl** can be selected with `containerCommand` (for example `["podman"]` or `["nerdctl", "--namespace", "pg"]`). Rootless Podman UID mappings and some flags differ from Docker; run `dsh-playground doctor` and try a minimal `prepare` before relying on them.
+## 🔗 Friendly links
 
-Workers run with a read-only root filesystem, `--init`, `--cap-drop ALL` and `no-new-privileges`, and as the host UID/GID on Linux. Only the worker's own directories plus explicit `mounts` are mounted. Isolation settings (`hmr` and `client-hmr` off, `documentsDirectory` set to `/dsh/documents`) go to `$DSH_HOME/cordis.patch.yml` unless overridden by a user `profile.patch` row with the same `id`; user `profile.patch` rows go to `$DSH_HOME/profiles/web/cordis.patch.yml`.
+- [LinuxDo - 新的理想型社区](https://linux.do/)
+- [dsh-pstack](https://github.com/l246804/dsh-pstack): Brings pstack's planning, implementation, review, and verification workflows to DeepSeek Harness.
+- [dsh-patch-pack](https://github.com/l246804/dsh-patch-pack): A centralized patch pack for DeepSeek Harness official plugins: compatibility fixes and lightweight optimizations in one package.
 
-<a id="contributing"></a>
-## Contributing
+## 🤝 Contributing
 
-Development setup, test commands, architecture notes and the release workflow (`bumpp`, `changelogithub` and npm Trusted Publishing) are documented in [CONTRIBUTING.md](./CONTRIBUTING.md) and [docs/architecture.md](./docs/architecture.md).
+For development setup, checks, commit conventions, and release steps, see [Contributing](./CONTRIBUTING.md). For internal module boundaries, see [Architecture](./docs/architecture.md).
 
----
+## 📄 License
 
-> [!NOTE]
-> dsh-web-profile-playground is an unofficial community project and is not affiliated with DeepSeek. Licensed under [MIT](./LICENSE).
+Code and documentation in this repository are released under the [MIT license](./LICENSE) © [leiwang](https://github.com/l246804). This is an unofficial community project and is not affiliated with DeepSeek.

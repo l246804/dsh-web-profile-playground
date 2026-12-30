@@ -1,28 +1,71 @@
-# 示例
+# Examples
 
-这里按用途放了四个示例项目。每个子目录是一个独立项目，有自己的 `playground.config.ts`。
+<p>English · <a href="./README.zh.md">中文</a></p>
 
-| 示例 | 演示什么 | 需要模型 API key | 需要先打包插件 tarball | 入口 README |
+Four example projects live here, one per use case. Each subdirectory is a standalone project with its own `playground.config.ts`.
+
+| Example | What it shows | Needs a model API key | Needs a packed plugin tarball | Entry README |
 | --- | --- | --- | --- | --- |
-| [01-manual-preview](./01-manual-preview/README.md) | 无 scenario 的手动预览；`clean` 与 `seeded` 两个 target | 否（模型对话才需要） | 否 | [01 README](./01-manual-preview/README.md) |
-| [02-scenario-basics](./02-scenario-basics/README.md) | 两个普通场景：steps、rubric、workspace 种子、截图标记与设置页校验 | 是（跑模型会话时需要） | 否 | [02 README](./02-scenario-basics/README.md) |
-| [03-plugin-sandbox](./03-plugin-sandbox/README.md) | 预装插件 tarball（`withPlugin`），对比空 `baseline`，页面里运行中安装插件 | 视测试步骤而定 | 是（预装插件时） | [03 README](./03-plugin-sandbox/README.md) |
-| [04-custom-profile](./04-custom-profile/README.md) | 自定义 Agent preset、自研工具插件、团队 skill 只读挂载、`dshHome`/`profileHome` 文件和插件侧汇总脚本 | 是 | 是 | [04 README](./04-custom-profile/README.md) |
+| [01-manual-preview](./01-manual-preview/README.md) | Manual preview without a scenario; the `clean` and `seeded` targets | No (only a model session needs one) | No | [01 README](./01-manual-preview/README.md) |
+| [02-scenario-basics](./02-scenario-basics/README.md) | Two plain scenarios: `steps`, `rubric`, workspace seed, screenshot markers and a settings-page check | Yes (to run a model session) | No | [02 README](./02-scenario-basics/README.md) |
+| [03-plugin-sandbox](./03-plugin-sandbox/README.md) | A preinstalled plugin tarball (`withPlugin`) compared with an empty `baseline`; installing a plugin on a running page | Depends on the test steps | Yes (to preinstall the plugin) | [03 README](./03-plugin-sandbox/README.md) |
+| [04-custom-profile](./04-custom-profile/README.md) | A custom agent preset, a custom tool plugin, a read-only team skill mount, `dshHome` and `profileHome` files, and a plugin-side summary script | Yes | Yes | [04 README](./04-custom-profile/README.md) |
 
-## 通用前置条件与命令入口
+## Common prerequisites and command entry points
 
-所有示例共用下面的前提和约定，子目录 README 不再重复：
+All examples share the prerequisites and conventions below. The subdirectory READMEs do not repeat them.
 
-- 先阅读 [随包验证 skill](../skills/dsh-web-profile-playground/SKILL.md)，或在任意目录执行 `dsh-playground list --json`（需要 config 存在）后用其中的 `skillPath`。所有验证步骤（怎么 `doctor` / `prepare`、怎么开浏览器跑场景、怎么取证、什么时候 `stop`）都按这份 skill 的流程执行。
-- 宿主满足：
-  - Node 满足本包 `package.json` 的 `engines.node`（可运行 `doctor` 检查）。
-  - 有 `dsh` 命令（`dsh --version` 能读出版本，或设置 `DSH_BIN` 指定 `dsh` 路径）。
-  - 有 Docker 兼容 CLI：默认 `docker`，也可用环境变量 `PLAYGROUND_CONTAINER_COMMAND` 指定（例如 `PLAYGROUND_CONTAINER_COMMAND=podman`，多个词按空格拆分）。
-  - 首次运行先构建一次 worker 镜像：`dsh-playground image build`（没有配置文件时也能构建）。
-- **怎样调用 CLI**：下面示例都直接用 `dsh-playground` 命令名。
-  - 在这个源码仓库里不全局安装时，先在仓库根执行 `vp install && vp run build`，然后在各示例子目录里把 `dsh-playground` 换成 `node ../../dist/cli.mjs`（`export default` 通过包自引用解析到仓库的 `dist/`，无需额外 link）。
-  - 已经把包链接（`pnpm link`）或安装到项目依赖里时，直接运行 `dsh-playground` 即可。
-  - 也可以在任意目录用 `--config <path>` 指向某个示例的 `playground.config.ts`。
-- **路径与状态目录**：
-  - 配置里的 `stateDir`、插件 tarball 路径、`files`/`assets` 的源路径和 `mounts` 的 `source` 都相对各自 `playground.config.ts` 所在目录解析。
-  - `stateDir` 默认是配置文件旁的 `.dsh-playground/`（根 `.gitignore` 已忽略它）。`--reset` 会把旧 worker 归档到 `.dsh-playground/archive/<key>-<时间戳>-<pid>/`。
+- Read the bundled [verification skill](../skills/dsh-web-profile-playground/SKILL.md) first, or run `dsh-playground skill` in any directory and read the printed path. Every verification step follows that skill: how to run `doctor` and `prepare`, how to open a browser and run a scenario, how to collect evidence, and when to run `stop`.
+- The host has:
+  - Node satisfying the package's `engines.node`: `^24.22.3 || >=26.13.1`. Run `doctor` to check.
+  - A `dsh` command: `dsh --version` prints a version, or set `DSH_BIN` to the `dsh` path.
+  - A Docker-compatible CLI: `docker` by default. Set `runtime.containerCommand` in `playground.config.ts` to use another command.
+- Build the worker image once before the first run: `dsh-playground image build`. This also works without a config file.
+- Install the verification skill into your project's `.agents/skills/` by running `npx skills sync --copy -y` in the project root (syncs from the npm dependency), or `npx skills add l246804/dsh-web-profile-playground --skill dsh-web-profile-playground -a universal -y` (installs from GitHub). Always omit `-g`, and pass `-a universal` to `skills add` so it does not create directories for dozens of unrelated agents. You can also run `dsh-playground skill` and read the printed path directly with your read tool. Do not copy the skill out of `node_modules` by hand. See [Verification skill](../README.md#how-verification-works) in the root README.
+
+### Calling the CLI
+
+The commands below use `dsh-playground` as the command name. In your own project, install the package as a dev dependency in the project that holds `playground.config.ts`:
+
+```sh
+pnpm add -D dsh-web-profile-playground
+# or: npm install -D dsh-web-profile-playground
+```
+
+Do not install it globally: neither `npm install -g dsh-web-profile-playground` nor `pnpm add -g dsh-web-profile-playground` can satisfy the bare import in `playground.config.ts`. Never run bare `npx dsh-playground`: npx downloads a different package with that name from npm, not this CLI.
+
+From the project root, or from any example config directory below it, run:
+
+```sh
+pnpm exec dsh-playground <subcommand> ...
+npm exec -- dsh-playground <subcommand> ...
+```
+
+Both pnpm and npm walk up parent directories to find the project's `node_modules/.bin`.
+
+To run these examples in this source repository, where the package is not installed as a dependency, run `vp install && vp run build` at the repository root first. Then, in an example directory, write the command as `node ../../dist/cli.mjs <subcommand> ...`. The package self-reference resolves to the repository `dist/`.
+
+From the repository root, pass `--config` after the subcommand:
+
+```sh
+dsh-playground list --config examples/01-manual-preview/playground.config.ts
+node dist/cli.mjs list --config examples/01-manual-preview/playground.config.ts
+```
+
+Commander attaches the `--config` option to the subcommand, so `dsh-playground --config <path> list` fails with `unknown option '--config'`. Every relative path in a config resolves against the directory of its `playground.config.ts`, not the current working directory: `stateDir` (default `.dsh-playground`), `profile.packages`, asset sources, mount `source`, the `scenarios` glob and `.env`. The full flag table is in the root README's [CLI contract](../README.md#cli-contract).
+
+### Environment variables the example configs read
+
+The core CLI does not read `PLAYGROUND_CONTAINER_COMMAND`. Its config field is `runtime.containerCommand`, an array such as `["docker"]`.
+
+`PLAYGROUND_CONTAINER_COMMAND` is a convenience variable that the example configs read themselves, split on whitespace. For example, `PLAYGROUND_CONTAINER_COMMAND=podman` sets the container command to `podman`:
+
+```ts
+(process.env.PLAYGROUND_CONTAINER_COMMAND ?? "docker").split(/\s+/).filter(Boolean)
+```
+
+It takes effect only when you use these example configs. `01-manual-preview` reads it in `env.ts`; the other three read it in `playground.config.ts`. `PLAYGROUND_NETWORK_MODE` is read only by `04-custom-profile/playground.config.ts`, and `PLAYGROUND_PACK_COMMAND` only by the `scripts/pack-*.mjs` helpers in 03 and 04. `PLAYGROUND_MODEL_PROVIDER`, `PLAYGROUND_MODEL_ID` and `PLAYGROUND_MODEL_EFFORT` are read only by `04-custom-profile/model-config.ts`.
+
+### Paths and state directory
+
+`stateDir` defaults to `.dsh-playground/` next to the config file, and the root `.gitignore` ignores it. `--reset` archives the old worker to `.dsh-playground/archive/<key>-<timestamp>-<pid>/`.

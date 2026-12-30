@@ -1,12 +1,14 @@
 # Contributing
 
-[中文说明见下方](#贡献指南)
+<p>English · <a href="./CONTRIBUTING.zh.md">中文</a></p>
 
 ## Prerequisites
 
 - Node matching `engines.node` in `package.json`.
 - `pnpm` matching `packageManager` (installed automatically via `vp install`).
 - `dsh` on `PATH` (or `DSH_BIN` pointing to it) and a Docker-compatible CLI (`docker`, `podman` or `nerdctl`) for real container runs.
+
+Install this package only as a project-local devDependency in the project that holds `playground.config.ts`. Global installation is not supported or allowed: do not use `npm install -g` or `pnpm add -g`.
 
 ## Setup and checks
 
@@ -29,14 +31,18 @@ vp run build
 node dist/cli.mjs image build
 ```
 
+This source repository does not depend on itself, so `pnpm exec dsh-playground` is not linked here. Use `node dist/cli.mjs <subcommand>` from this repository, or `pnpm exec dsh-playground <subcommand>` inside a project that has installed `dsh-web-profile-playground` as a devDependency.
+
 ## Repository layout
 
-- `src/`: CLI (`cli.ts`) and library (`index.ts`) implementation. Module boundaries are in [docs/architecture.md](./docs/architecture.md).
+- `src/`: CLI (`cli.ts`) and library (`index.ts`) implementation. Module boundaries are in [docs/architecture.md](./docs/architecture.md) and [docs/architecture.zh.md](./docs/architecture.zh.md).
 - `docker/`: worker image `Dockerfile` and `entrypoint.sh` shipped inside the npm package.
-- `skills/`: bundled verification skill shipped inside the npm package.
-- `examples/`: runnable example projects, one directory per project.
+- `skills/`: bundled verification skill shipped inside the npm package. `SKILL.md` (English) is printed by `dsh-playground skill` and loaded by skill loaders; `SKILL.zh.md` is its Chinese translation (always edit both together with identical structure and code blocks).
+- `examples/`: runnable example projects, one directory per project. Each example README has a `README.zh.md` Chinese counterpart, and the index has [examples/README.zh.md](./examples/README.zh.md).
 - `tests/`: Vitest tests run through `vp test`.
-- `docs/adr/` and `GLOSSARY.md`: recorded design decisions and domain terms. Follow [docs/agents/domain.md](./docs/agents/domain.md) when a decision changes; before changing a module boundary, update [docs/architecture.md](./docs/architecture.md) and its dependency table.
+- `docs/`: [docs/architecture.md](./docs/architecture.md) and its Chinese counterpart [docs/architecture.zh.md](./docs/architecture.zh.md); `docs/adr/` holds one record per decision, with a `.zh.md` Chinese counterpart beside each record (for example [0001](./docs/adr/0001-shared-seed-and-patch-layers.zh.md) and [0002](./docs/adr/0002-four-seed-roots.zh.md)). `GLOSSARY.md` defines the shared terms. Follow [docs/agents/domain.md](./docs/agents/domain.md) when a decision changes; before changing a module boundary, update [docs/architecture.md](./docs/architecture.md) and its dependency table.
+
+Documentation is internationalized: English documents live in `.md` files and their Chinese counterparts live beside them in `.zh.md` files. See [AGENTS.md](./AGENTS.md#docs) for the pairing and synchronization rules.
 
 ## Commit conventions
 
@@ -67,18 +73,6 @@ npm requires a package to exist on the registry before a trusted publisher can b
    (`pnpm publish` is required here because `package.json` `devEngines` restricts `packageManager` to `pnpm`.)
 2. Bind this repository's release workflow as the trusted publisher:
    ```sh
-   npm install -g npm@11   # skip if npm >= 11.15.0
-   npm trust github dsh-web-profile-playground --repo l246804/dsh-web-profile-playground --file release.yml --allow-publish -y
+   npx npm@11 trust github dsh-web-profile-playground --repo l246804/dsh-web-profile-playground --file release.yml --allow-publish -y
    ```
-   Alternatively configure it on npmjs.com under **Package settings → Trusted Publisher** with workflow filename `release.yml` and `npm publish` permission enabled. Do not set `NODE_AUTH_TOKEN` or `NPM_TOKEN` on the release job; `release.yml` leaves `NODE_AUTH_TOKEN` empty so npm uses OIDC.
-
----
-
-## 贡献指南
-
-- 环境要求：Node 满足 `package.json` 的 `engines.node`，使用 `packageManager` 声明的 pnpm 版本。端到端运行还需要 `dsh`（或 `DSH_BIN`）和容器 CLI。
-- 本地检查：运行 `pnpm run ci`（依次执行构建、`vp check`、类型检查和 `vp test`）。单测不依赖真实 Docker。
-- 文档位置：命令、JSON 契约和配置字段写在 `README.md` 与 `README.zh.md`（两份一起更新）；模块边界写在 `docs/architecture.md`；agent 验证流程写在 `skills/dsh-web-profile-playground/SKILL.md`。
-- 提交规范：使用 [Conventional Commits](https://www.conventionalcommits.org/)（`type(scope): subject`），发版说明由 `changelogithub` 自动生成。
-- 发版流程：运行 `pnpm release`（或 `pnpm release <版本号>`）。`bumpp` 会先跑 CI、更新 `package.json`、生成 `chore(release): vX.Y.Z` 提交与 `vX.Y.Z` tag 并推送到远端，随后由 GitHub Actions 通过 npm OIDC 自动发布到 npm。
-- 首次 npm 设置：包必须先在 npm 上存在才能绑定 OIDC。请先在本机终端执行 `npm login` 和 `pnpm publish --access public` 发布首版，再用 `npm trust github dsh-web-profile-playground --repo l246804/dsh-web-profile-playground --file release.yml --allow-publish -y` 绑定 GitHub Actions 可信发布方（要求账号开启 2FA、npm CLI >= 11.15.0）。完整命令见上方英文小节。
+   `npx npm@11` runs the npm 11 CLI without a global install; skip the version pin when your npm is already `>=11.15.0`. This is a one-time publisher configuration, not an installation of this package. Alternatively configure it on npmjs.com under **Package settings → Trusted Publisher** with workflow filename `release.yml` and `npm publish` permission enabled. Do not set `NODE_AUTH_TOKEN` or `NPM_TOKEN` on the release job; `release.yml` leaves `NODE_AUTH_TOKEN` empty so npm uses OIDC.

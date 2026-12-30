@@ -1,5 +1,7 @@
 # 0002 Four distinct seed roots with one file shape
 
+<p>English · <a href="./0002-four-seed-roots.zh.md">中文</a></p>
+
 ## Status
 
 Accepted, 2026-12-29.

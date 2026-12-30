@@ -1,67 +1,69 @@
-# 04 自定义组合档案
+# 04 Custom profile
 
-演示只用 playground 的通用 Seed 机制，把一个普通 `web` profile 定制成团队自己的工作台：自研工具插件、自定义 Agent preset、团队 skill 只读挂载和 profile 附属文件，外加一个插件侧自己的汇总脚本。
+<p>English · <a href="./README.zh.md">中文</a></p>
 
-通用前置条件、`dsh-playground` 命令替代写法以及怎么开浏览器跑场景、截图和取证，统一见 [示例总览](../README.md) 与 [验证 skill](../../skills/dsh-web-profile-playground/SKILL.md)。本 README 只说明这个示例特有的配置和汇总脚本。
+This example uses only the playground's general seed fields to turn an ordinary `web` profile into a team workbench: a custom tool plugin, a custom agent preset, a read-only team skill mount, profile files, and a plugin-side summary script.
 
-## 文件
+Common prerequisites, the `dsh-playground` command alternative, and the full workflow for opening a browser, running a scenario, taking screenshots and collecting evidence are in the [Examples overview](../README.md) and the [verification skill](../../skills/dsh-web-profile-playground/SKILL.md). This README covers only the configuration and summary script specific to this example.
 
-- `playground.config.ts`：`defineConfig` 组装（支持 `PLAYGROUND_NETWORK_MODE=host` 切换网络模式）。
-- `targets.ts`：`baseline`（默认 preset 加模型/权限 patch）和 `teamReviewer`（完整团队定制）两个 target。
-- `patches.ts`：`unattendedApproval`、`teamReviewerPresetRow` 和组装好的 profile patch 列表。
-- `model-config.ts`：模型路由 `modelPatch`、API key `envForModel` 和 `.env` 加载。
-- `plugin/`：`team-review-toolkit` 插件，用 `ctx.tools.register(...)` 注册自定义工具 `review_checklist`，并从自己的 `cordis.patch.yml` 行 `config.teamName` 读取团队名。
-- `team-skills/review-policy/SKILL.md`：团队评审规范 skill。
-- `scripts/pack-toolkit.mjs`：把 `plugin/` 打包成 `vendor/team-review-toolkit-1.0.0.tgz`。
-- `scripts/summarize.mjs`：插件侧自带的汇总脚本，通过运行中 worker 的 HTTP RPC 读取会话记录生成 `report.json`。
+## Files
 
-`teamReviewer` target 用到的五种 seed 能力：
+- `playground.config.ts`: assembles the config with `defineConfig` (set `PLAYGROUND_NETWORK_MODE=host` to switch the network mode).
+- `targets.ts`: two targets, `baseline` (the default preset plus the model and permission patch) and `teamReviewer` (the full team customization).
+- `patches.ts`: `unattendedApproval`, `teamReviewerPresetRow` and the assembled profile patch list.
+- `model-config.ts`: the model route `modelPatch`, the API key `envForModel` and `.env` loading.
+- `plugin/`: the `team-review-toolkit` plugin. It registers the custom tool `review_checklist` with `ctx.tools.register(...)` and reads the team name from `config.teamName` in its own `cordis.patch.yml` row.
+- `team-skills/review-policy/SKILL.md`: the team review policy skill.
+- `scripts/pack-toolkit.mjs`: packs `plugin/` into `vendor/team-review-toolkit-1.0.0.tgz`.
+- `scripts/summarize.mjs`: the plugin-side summary script. It reads session records through the running worker's HTTP RPC and writes `report.json`.
 
-1. **`profile.packages`**：预装 `./vendor/team-review-toolkit-1.0.0.tgz`。
-2. **`mounts`**：把 `./team-skills` 只读挂到容器内 `/dsh/team-skills`。
-3. **`profile.patch`**：
-   - 用 `{ insert: [...] }` 声明 `@deepseek-ai/dsh-agent-preset`，定义 `team-reviewer` preset（人设提示词、文件读取工具、只指向 `/dsh/team-skills` 的 skill 目录和 `skill` 工具）。
-   - 把 `agent-preset-registry` 的 `default` 设为 `team-reviewer`。
-   - 设置默认模型（`agent-default-model`）与无人值守权限（`approval`、`permission`）。
-4. **`dshHome.files` 和 `profileHome.files`**：分别往 `$DSH_HOME/AGENTS.md` 写团队规则、往 `$DSH_HOME/profiles/web/team-profile-notes.md` 写说明文件。
-5. **`scripts/summarize.mjs`**：在 worker 外部通过 DSH 会话查询接口读取证据，判断会话是否调用了 `review_checklist`、模型最终回复里是否把 token 泄漏标成了 `P0` 等，输出到本目录的 `report.json`。core 不读取也不格式化这个报告。
+The five seed capabilities the `teamReviewer` target uses:
 
-## 准备 tarball
+1. **`profile.packages`**: preinstalls `./vendor/team-review-toolkit-1.0.0.tgz`.
+2. **`mounts`**: mounts `./team-skills` read-only at `/dsh/team-skills` in the container.
+3. **`profile.patch`**:
+   - `{ insert: [...] }` declares `@deepseek-ai/dsh-agent-preset` and defines the `team-reviewer` preset: a persona prompt, file read tools, a skill directory that points only at `/dsh/team-skills`, and the `skill` tool.
+   - Sets the `agent-preset-registry` `default` to `team-reviewer`.
+   - Sets the default model (`agent-default-model`) and unattended permissions (`approval`, `permission`).
+4. **`dshHome.files` and `profileHome.files`**: write the team rules to `$DSH_HOME/AGENTS.md` and a notes file to `$DSH_HOME/profiles/web/team-profile-notes.md`.
+5. **`scripts/summarize.mjs`**: reads evidence outside the worker through the DSH session query interface, checks whether the session called `review_checklist` and whether the model's final reply marked the `process.env.TOKEN` leak as `P0`, and writes `report.json` in this directory. Core does not read or format this report.
 
-在本目录先打包插件（默认 `pnpm pack`，也可设 `PLAYGROUND_PACK_COMMAND=npm`）：
+## Prepare the tarball
+
+Pack the plugin in this directory first (default `pnpm pack`; set `PLAYGROUND_PACK_COMMAND=npm` to use npm):
 
 ```sh
 node scripts/pack-toolkit.mjs
 ```
 
-## 运行示例
+## Run the example
 
-按 [验证 skill](../../skills/dsh-web-profile-playground/SKILL.md) 的流程准备并驱动场景：
+Follow the [verification skill](../../skills/dsh-web-profile-playground/SKILL.md) workflow to prepare and drive the scenario:
 
-1. 准备模型 key：把 `.env.example` 复制成 `.env` 填入 `DEEPSEEK_API_KEY`，或直接 `export DEEPSEEK_API_KEY=...`。
-2. 准备 worker：`dsh-playground prepare --target teamReviewer --scenario custom-reviewer-preset --json > prepare.json`。
-3. **先打开页面跑完场景**：按 `SKILL.md` 的步骤，用浏览器工具打开 `prepare.json` 里的 `data.url`，读取 `data.scenarioFile` 中的 `steps` 并在页面上逐条执行，直到 agent 完成回复并拿到完整截图和页面证据。
-4. **在停止前运行汇总脚本**：worker 保持运行，在本目录执行：
+1. Prepare a model key: copy `.env.example` to `.env` and fill in `DEEPSEEK_API_KEY`, or run `export DEEPSEEK_API_KEY=...`.
+2. Prepare the worker: `dsh-playground prepare --target teamReviewer --scenario custom-reviewer-preset --json > prepare.json`.
+3. **Open the page and run the scenario first**: follow the steps in `SKILL.md`, open the `data.url` from `prepare.json` with your browser tool, read the `steps` in `data.scenarioFile`, and perform them in order on the page until the agent finishes its reply and you have the complete screenshot and page evidence.
+4. **Run the summary script before stopping**: keep the worker running and run from this directory:
    ```sh
    node scripts/summarize.mjs prepare.json
    cat report.json
    ```
-   `summarize.mjs` 必须在打开过会话、跑过至少一轮对话之后执行（刚 `prepare` 完还没任何会话时，`session/list` 为空，脚本会报错退出）。
-5. 用完按 `SKILL.md` 停止 worker（例如 `dsh-playground stop --all`）。文件保留在 `.dsh-playground/`；重跑加 `--reset` 时旧目录会归档到 `.dsh-playground/archive/`。
+   Run `summarize.mjs` only after you have opened a session and completed at least one turn. Right after `prepare`, before any session exists, `session/list` is empty and the script exits with an error.
+5. When done, stop the worker as `SKILL.md` describes (for example `dsh-playground stop --all`). Files stay in `.dsh-playground/`. When you rerun with `--reset`, the old directory is archived to `.dsh-playground/archive/`.
 
-对比基线（不装插件、不改默认 preset）：换成 `--target baseline --scenario stock-preset` 按同样流程执行。
+To compare with the baseline (no plugin, no default preset change), use `--target baseline --scenario stock-preset` and follow the same workflow.
 
-### `summarize.mjs` 报告字段
+### `summarize.mjs` report fields
 
-脚本只从 `assistant/message` 事件里提取模型的最终文本（`replyPreview` 为前 500 字），从 `tool/call` 和 `tool/result` 事件里核对工具名与工具返回内容（不会把读到的源码或工具输出误当成模型的回答）：
+The script takes the model's final text only from `assistant/message` events (`replyPreview` is the first 500 characters). It checks tool names and tool results from `tool/call` and `tool/result` events, so source code or tool output read during the run is not mistaken for the model's answer:
 
-- `turnCompleted` / `turnFailed` / `failureCode` / `failureMessage`：根据 `turn/end` 事件的 `reason.kind` 和结构化错误码填写。
-- `calledReviewChecklist`：会话既调用了 `review_checklist` 工具，也收到了包含 `Core Platform checklist` 的工具结果。
-- `mentionsTokenLeak` / `mentionsP0`：模型的助手回复文本里提到了 token 泄漏问题以及 `P0` 严重级别。该脚本输出的是插件侧摘要，最终判定仍以验证 skill 的流程和截图为准。
+- `turnCompleted` / `turnFailed` / `failureCode` / `failureMessage`: filled from the `turn/end` event's `reason.kind` and the structured error code.
+- `calledReviewChecklist`: the session called the `review_checklist` tool and also received a tool result that contains `Core Platform checklist`.
+- `mentionsTokenLeak` / `mentionsP0`: the model's assistant reply text mentions the token leak issue and the `P0` severity. The script outputs a plugin-side summary; the final judgment still follows the verification skill's workflow and screenshots.
 
-## 模型 API key 与自定义网关
+## Model API key and custom gateway
 
-`model-config.ts` 默认走 `deepseek-official` / `deepseek-flash`。如果要用本机 OpenAI 兼容网关，在 `patches.ts` 的 profile patch 列表里加一行 `llm-pi-ai` provider 配置（bridge 网络下网关地址写 `http://host.docker.internal:<port>/v1`），并用环境变量 `PLAYGROUND_MODEL_PROVIDER` 和 `PLAYGROUND_MODEL_ID` 指定路由（必要时用 `PLAYGROUND_MODEL_EFFORT` 指定推理强度；若模型不支持 `reasoningEffort` 就不要设它，并在模型条目声明 `reasoning: true`）：
+`model-config.ts` defaults to `deepseek-official` / `deepseek-flash`. To use a local OpenAI-compatible gateway, add an `llm-pi-ai` provider row to the profile patch list in `patches.ts` (in bridge mode, write the gateway address as `http://host.docker.internal:<port>/v1`), then select the route with the `PLAYGROUND_MODEL_PROVIDER` and `PLAYGROUND_MODEL_ID` environment variables. Set `PLAYGROUND_MODEL_EFFORT` for reasoning effort when the model supports it. If the model does not support `reasoningEffort`, do not set it, and declare `reasoning: true` in its model entry:
 
 ```ts
 {
@@ -80,4 +82,4 @@ node scripts/pack-toolkit.mjs
 }
 ```
 
-同时在 target 的 `env` 里加上 `LOCAL_LLM_KEY: "${LOCAL_LLM_KEY}"`。
+Also add `LOCAL_LLM_KEY: "${LOCAL_LLM_KEY}"` to the target's `env`.

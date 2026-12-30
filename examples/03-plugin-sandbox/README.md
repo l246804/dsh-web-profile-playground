@@ -1,38 +1,40 @@
-# 03 plugin sandbox
+# 03 Plugin sandbox
 
-演示把自己的插件打成 tarball，通过 `profile.packages` 预装进 target，或者在运行中的 Web 页面里继续安装插件。
+<p>English · <a href="./README.zh.md">中文</a></p>
 
-通用前置条件、`dsh-playground` 命令替代写法以及开浏览器操作与取证的完整流程见 [示例总览](../README.md) 和 [验证 skill](../../skills/dsh-web-profile-playground/SKILL.md)。
+This example packs your own plugin into a tarball and preinstalls it into a target through `profile.packages`. It also shows how to install a plugin from the running Web page.
 
-## 文件
+Common prerequisites, the `dsh-playground` command alternative, and the full workflow for browser operations and evidence collection are in the [Examples overview](../README.md) and the [verification skill](../../skills/dsh-web-profile-playground/SKILL.md).
 
-- `plugin/`：一个极简的真实 DSH bundle 插件。`package.json` 声明 `dsh.manifestVersion` 和 `dsh.bundle.patch`，`cordis.patch.yml` 用 `insert` 加一行 `dsh-playground-hello`，`index.js` 是最小 Cordis plugin。
-- `scripts/pack-plugin.mjs`：用 `pnpm pack`（或 `PLAYGROUND_PACK_COMMAND` 指定的命令，如 `npm`）把 `plugin/` 打成 `vendor/dsh-playground-hello-0.1.0.tgz`（用 `--pack-destination` 输出到 `vendor/`）。
-- `playground.config.ts`：`baseline: {}` 和 `withPlugin`（`profile.packages` 预装上面的 tarball）。
-- `scenarios/plugin-installed.ts`：`targets: ["withPlugin"]`，检查插件管理页列出 `dsh-playground-hello` 且已启用。
+## Files
 
-## 先打包再 prepare
+- `plugin/`: a minimal real DSH bundle plugin. Its `package.json` declares `dsh.manifestVersion` and `dsh.bundle.patch`. `cordis.patch.yml` uses `insert` to add a `dsh-playground-hello` row. `index.js` is a minimal Cordis plugin.
+- `scripts/pack-plugin.mjs`: uses `pnpm pack` (or the command named by `PLAYGROUND_PACK_COMMAND`, such as `npm`) to pack `plugin/` into `vendor/dsh-playground-hello-0.1.0.tgz`, with `--pack-destination` writing to `vendor/`.
+- `playground.config.ts`: the `baseline: {}` target and `withPlugin`, which preinstalls the tarball above through `profile.packages`.
+- `scenarios/plugin-installed.ts`: sets `targets: ["withPlugin"]`. It checks that the plugin manager page lists `dsh-playground-hello` as installed and enabled.
 
-`profile.packages` 只收已存在的 `.tgz` 文件。在本目录先打包，再按 [验证 skill](../../skills/dsh-web-profile-playground/SKILL.md) 准备并验证：
+## Pack first, then prepare
+
+`profile.packages` accepts only `.tgz` files that already exist. Pack in this directory first, then prepare and verify by the [verification skill](../../skills/dsh-web-profile-playground/SKILL.md):
 
 ```sh
 node scripts/pack-plugin.mjs
 dsh-playground prepare --target withPlugin --scenario plugin-installed --json
-# 验证完成后停止：
+# Stop after verification:
 dsh-playground stop --target withPlugin --scenario plugin-installed
 ```
 
-对比不带插件的 `baseline`：用 `prepare --target baseline` 做手动预览（`plugin-installed` 的 `targets` 只允许 `withPlugin`）。
+To compare with the `baseline` target without the plugin, use `prepare --target baseline` as a manual preview. The `plugin-installed` scenario allows only the `withPlugin` target.
 
-`vendor/*.tgz` 和 `.dsh-playground/` 已在本目录的 `.gitignore` 中忽略。
+`vendor/*.tgz` and `.dsh-playground/` are ignored by this directory's `.gitignore`.
 
-## 在运行中的页面安装插件
+## Install a plugin from the running page
 
-镜像里已通过 `npm install -g` 安装了 `pnpm`，并通过 `apt-get` 安装了 `git`，容器内 `DSH_HOME`、家目录和 `/dsh/tmp` 都是可写挂载，因此在 Web 插件管理页里运行中安装本地包不需要重启 worker：
+The image installs `pnpm` with `npm install -g` and `git` with `apt-get`. The container's `DSH_HOME`, home directory and `/dsh/tmp` are writable mounts, so installing a local package in the Web plugin manager page on a running worker needs no restart:
 
-1. 起空环境：`dsh-playground prepare --target baseline --json`，拿到 `data.url` 和 `data.dshHome`。
-2. 把 `vendor/dsh-playground-hello-0.1.0.tgz` 复制到宿主 `data.dshHome` 目录下（它在容器里对应 `$DSH_HOME`）。
-3. 打开 `data.url` 的插件管理页，选择从本地包安装，填容器内路径 `$DSH_HOME/dsh-playground-hello-0.1.0.tgz`。
-4. 卸载也在同一个页面操作。
+1. Start an empty worker: `dsh-playground prepare --target baseline --json`. Note `data.url` and `data.dshHome`.
+2. Copy `vendor/dsh-playground-hello-0.1.0.tgz` into the host `data.dshHome` directory. It corresponds to `$DSH_HOME` in the container.
+3. Open the plugin manager page at `data.url`, choose to install from a local package, and enter the container path `$DSH_HOME/dsh-playground-hello-0.1.0.tgz`.
+4. Uninstall from the same page.
 
-也可以预先用 `mounts` 只读挂一个目录（例如 `{ source: "./vendor", target: "/dsh/plugins" }`，然后在页面填 `/dsh/plugins/dsh-playground-hello-0.1.0.tgz`）。不要把包放在容器的 `/tmp`：它是 tmpfs，容器重启就没了。注意 `prepare --reset` 会把旧 worker 整个目录归档，新 worker 的 `dshHome` 是重新生成的，需要重新复制。
+You can also mount one directory read-only with `mounts`, for example `{ source: "./vendor", target: "/dsh/plugins" }`, and then enter `/dsh/plugins/dsh-playground-hello-0.1.0.tgz` on the page. Do not put the package in the container's `/tmp`: it is a tmpfs and is lost when the container restarts. Note that `prepare --reset` archives the whole old worker directory, and the new worker's `dshHome` is created again, so you need to copy the file again.

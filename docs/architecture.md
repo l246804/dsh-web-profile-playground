@@ -1,10 +1,12 @@
 # Architecture
 
+<p>English · <a href="./architecture.zh.md">中文</a></p>
+
 This package prepares isolated DSH `web` profile workers for plugin verification. Recorded design decisions live in [docs/adr/](./adr/). Glossary terms are defined in [GLOSSARY.md](../GLOSSARY.md).
 
 The repository is a single Vite+ package. `src/` holds the implementation, `tests/` the tests, and the repository root the configuration (`package.json`, `vite.config.ts`, `tsconfig.json`, `bump.config.ts`). `src/index.ts` is the library entry point; `src/cli.ts` is the `dsh-playground` bin. Runnable examples live under [examples/](../examples/README.md).
 
-The CLI command list, flags, JSON envelope, exit codes, `data` fields and configuration field rules are documented in one place: [README.md](../README.md#cli-contract) and [README.md](../README.md#configuration) (Chinese in [README.zh.md](../README.zh.md)). This document describes internal boundaries and runtime mechanics.
+The CLI command list, flags, JSON envelope, exit codes, `data` fields and configuration field rules are documented in one place: [README.md](../README.md#cli-contract) and [README.md](../README.md#configuration) (Chinese: [README.zh.md](../README.zh.md#cli-contract) and [README.zh.md](../README.zh.md#configuration)). This document describes internal boundaries and runtime mechanics.
 
 ## Modules
 
@@ -12,7 +14,7 @@ The CLI command list, flags, JSON envelope, exit codes, `data` fields and config
 
 | Module | Files | Responsibility | Depends on |
 | --- | --- | --- | --- |
-| cli | src/cli.ts | Commands defined with `commander` (`doctor`, `image build`, `list`, `prepare`, `stop`) using `.exitOverride()` and `configureOutput` so `--json` handles argument errors without framework exits. Non-`PlaygroundError` exceptions map to `INTERNAL` (exit 1) with stack traces on stderr. Also runs the `doctor` environment checks. | config, container, errors, image, package-meta, prepare, scenario, skill, worker |
+| cli | src/cli.ts | Commands defined with `commander` (`doctor`, `image build`, `skill`, `list`, `prepare`, `stop`) using `.exitOverride()` and `configureOutput` so `--json` handles argument errors without framework exits. Non-`PlaygroundError` exceptions map to `INTERNAL` (exit 1) with stack traces on stderr. Also runs the `doctor` environment checks. | config, container, errors, image, package-meta, prepare, scenario, skill, worker |
 | index | src/index.ts | Public library exports and their types. | config, container, errors, image, package-meta, prepare, scenario, seed, skill, worker |
 | config | src/config.ts | `c12` load (optional when `optional: true`, required when `configFile` is given), `.env` loading beside the config file, and strict zod schema for `PlaygroundConfig` (`runtime`, `targets`, `scenarios`). `defineConfig()` for typing. | container, errors, seed |
 | scenario | src/scenario.ts | `Scenario` schema (`id`, `steps`, `rubric`, `targets` plus Seed fields), `defineScenario()`, `tinyglobby` glob matching relative to `configDir` (supports `!` exclusions), target-name checks, duplicate `id` checks, load all or one scenario by id. | config (type-only), errors, seed |
@@ -21,7 +23,7 @@ The CLI command list, flags, JSON envelope, exit codes, `data` fields and config
 | image | src/image.ts | Host `dsh` binary lookup (`DSH_BIN`), `dsh --version` probe, image tag and Docker context, image existence/version/pnpm checks (`imageProblems`), image build (`buildImage`). | container, errors, package-meta |
 | worker | src/worker.ts | `WorkerPaths`, `workerKey` hash, atomic `state.json` read/write (`state.json` errors become `ConfigError`), `listWorkerStates`, per-worker SQLite lock, state transitions and helpers (`startWorker`, `markRunning`, `markFailed`, `markStopped`). | container, errors |
 | prepare | src/prepare.ts | Up-front run-plan validation (target/scenario applicability, `mergeSeeds`, `resolveSeedEnv`, asset/package/mount source existence, image check) before touching containers or directories; file seeding (`seedWorkspace` plus `profileHome` in `seedProfile`), `seedProfile` one-shot setup container, start/stop worker, readiness polling, startup warning extraction (`extractStartupWarnings`), `archiveWorkerDir`. | config, container, errors, image, scenario, seed, worker |
-| skill | src/skill.ts | Absolute path of the bundled `SKILL.md` returned as `skillFilePath()` (`skillPath` in JSON). | none |
+| skill | src/skill.ts | Absolute path of the bundled `SKILL.md` (or `SKILL.zh.md` when given `"zh"`) returned by `skillFilePath()` for the `skill` CLI command. | none |
 | package-meta | src/package-meta.ts | Reads `package.json` beside `src/` or `dist/` for `PACKAGE_NAME`, `PACKAGE_VERSION`, `PACKAGE_DESCRIPTION`, `CLI_BIN_NAME` and `NODE_ENGINE_RANGE` (`satisfiesNodeEngine` via `semver`). | none |
 | errors | src/errors.ts | `PlaygroundError` and exit-code subclasses: `UsageError` (`USAGE`, 1), `ConfigError` (`CONFIG`, 1), `ScenarioError` (`CONFIG`, 1), `EnvironmentError` (`ENVIRONMENT`, 2), `StartFailedError` (`START_FAILED`, 2). | none |
 

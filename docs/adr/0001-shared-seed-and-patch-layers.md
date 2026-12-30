@@ -1,5 +1,7 @@
 # 0001 Shared seed and patch layers
 
+<p>English · <a href="./0001-shared-seed-and-patch-layers.zh.md">中文</a></p>
+
 ## Status
 
 Accepted, 2026-12-29. Refined during implementation:

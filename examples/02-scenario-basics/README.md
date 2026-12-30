@@ -1,38 +1,40 @@
-# 02 scenario basics
+# 02 Scenario basics
 
-两个普通自然语言场景，不需要安装额外被测插件，用来演示 workspace 种子、截图标记与设置页 `profile.patch` 校验。
+<p>English · <a href="./README.zh.md">中文</a></p>
 
-通用前置条件、CLI 命令替换方式以及怎么开浏览器跑场景、取证和 `stop` 的完整流程见 [示例总览](../README.md) 与 [验证 skill](../../skills/dsh-web-profile-playground/SKILL.md)。
+Two plain natural-language scenarios that need no extra plugin under test. They show a workspace seed, screenshot markers and a settings-page `profile.patch` check.
 
-## 文件
+Common prerequisites, the CLI command alternative, and the full workflow for opening a browser, running a scenario, collecting evidence and running `stop` are in the [Examples overview](../README.md) and the [verification skill](../../skills/dsh-web-profile-playground/SKILL.md).
 
-- `playground.config.ts`：加载本目录 `.env`，组装 `runtime.containerCommand`（读 `PLAYGROUND_CONTAINER_COMMAND`）、`targets` 和 `scenarios` glob。
-- `targets.ts`：`baseline: {}` 和 `unattended` 两个 target。`unattended` 通过 `env` 传 `${DEEPSEEK_API_KEY}`，并用 `patches.ts` 的 patch 行设置模型与权限。
-- `patches.ts`：
-  - `modelPatch`：把 `agent-default-model` 设为 `deepseek-official` / `deepseek-flash`、`reasoningEffort: "low"`。
-  - `unattendedApprovalPatch`：把 `approval`（`policy: "never"`）和 `permission`（默认预设 `unattended`，`sandbox: "workspace-write"`、`approval: "never"`）写入 `profile.patch`。
-  - 文件末尾有注释掉的 `llm-pi-ai` 网关示例。
-- `scenarios/workspace-note.ts`：预置 `workspace.files` 和 `workspace.assets`，检查默认 workspace 文件内容和新建会话读取结果。
-- `scenarios/settings-page.ts`：检查 Settings 页面上的默认模型和默认权限预设与 `unattended` 的 `profile.patch` 一致。
-- `fixtures/sample.txt`：被 `workspace.assets` 复制的文件。
+## Files
 
-## 运行示例
+- `playground.config.ts`: loads this directory's `.env` and assembles `runtime.containerCommand` (reads `PLAYGROUND_CONTAINER_COMMAND`), the `targets` and the `scenarios` glob.
+- `targets.ts`: the `baseline: {}` and `unattended` targets. `unattended` passes `${DEEPSEEK_API_KEY}` through `env` and uses the patch rows from `patches.ts` to set the model and permissions.
+- `patches.ts`:
+  - `modelPatch`: sets `agent-default-model` to `deepseek-official` / `deepseek-flash` with `reasoningEffort: "low"`.
+  - `unattendedApprovalPatch`: writes `approval` (`policy: "never"`) and `permission` (default preset `unattended`, `sandbox: "workspace-write"`, `approval: "never"`) to `profile.patch`.
+  - A commented `llm-pi-ai` gateway example at the end of the file.
+- `scenarios/workspace-note.ts`: seeds `workspace.files` and `workspace.assets`, and checks the default workspace file contents and what a new session reads.
+- `scenarios/settings-page.ts`: checks that the default model and default permission preset on the Settings page match the `unattended` target's `profile.patch`.
+- `fixtures/sample.txt`: the file copied by `workspace.assets`.
 
-在本目录先准备好模型 key（推荐 `export DEEPSEEK_API_KEY=...`，或把 `.env.example` 复制成 `.env` 填入），然后：
+## Run the example
+
+First prepare a model key in this directory (recommended: `export DEEPSEEK_API_KEY=...`, or copy `.env.example` to `.env` and fill it in), then:
 
 ```sh
 dsh-playground list --json
 dsh-playground prepare --target unattended --scenario workspace-note --json
-# 打开返回的 data.url，按验证 skill 跑完 scenario 后：
+# Open the returned data.url, run the scenario by the verification skill, then:
 dsh-playground stop --target unattended --scenario workspace-note
 ```
 
-跑 `settings-page` 时换成 `--scenario settings-page` 即可。
+To run `settings-page`, use `--scenario settings-page` instead.
 
-也可以改成把 key 写在 `$DSH_HOME/.env`：在 target 的 `dshHome.files` 里写 `".env": "DEEPSEEK_API_KEY=..."`（DSH 会读 `$DSH_HOME/.env` 作为凭据回退，不要在 `.env` 里写 `DSH_HOME`）。
+You can also write the key to `$DSH_HOME/.env`: add `".env": "DEEPSEEK_API_KEY=..."` to the target's `dshHome.files`. DSH reads `$DSH_HOME/.env` as a credential fallback. Do not put `DSH_HOME` in `.env`.
 
-`prepare --json` 返回的宿主目录字段以包 [README](../../README.md#cli-contract) 的 `data` 表为准。如果要让 agent 查会话证据，使用验证 skill 里的会话查询方法或读取 `data.dshHome` 下的 DSH 数据目录（不要到 `data.home` 找会话，那是容器 OS 家目录）。
+The host directory fields returned by `prepare --json` follow the `data` table in the package [README](../../README.md#cli-contract). To let an agent look up session evidence, use the session query method in the verification skill or read the DSH data directory under `data.dshHome`. Do not look for sessions under `data.home`: that is the container OS home directory.
 
-## 自定义网关的 baseURL
+## Custom gateway baseURL
 
-默认 `runtime.networkMode` 是 `"bridge"`，容器里的 `127.0.0.1` 指容器自身。宿主机本地端口上的网关（例如 `http://127.0.0.1:8317/v1`）要在 `profile.patch` 的 `llm-pi-ai` 行里把 `baseURL` 写成 `http://host.docker.internal:8317/v1`（bridge 模式下 CLI 已加 `--add-host host.docker.internal:host-gateway`）。只有 `networkMode: "host"` 时才直接写 `127.0.0.1`。`patches.ts` 末尾有注释好的 `llm-pi-ai` 片段可照抄。
+`runtime.networkMode` defaults to `"bridge"`. In the container, `127.0.0.1` is the container itself. A gateway on a host local port, for example `http://127.0.0.1:8317/v1`, needs `baseURL: "http://host.docker.internal:8317/v1"` in an `llm-pi-ai` row of `profile.patch`. In bridge mode the CLI adds `--add-host host.docker.internal:host-gateway`. Write `127.0.0.1` directly only when `networkMode: "host"`. `patches.ts` ends with a commented `llm-pi-ai` snippet you can copy.
