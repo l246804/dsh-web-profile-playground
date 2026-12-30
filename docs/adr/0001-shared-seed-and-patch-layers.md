@@ -4,7 +4,7 @@
 
 ## Status
 
-Accepted, 2026-12-29, with two implementation refinements recorded below (root names and archive naming finalized in ADR 0002 and `src/`).
+Accepted, 2026-12-29, with two implementation refinements recorded below (root names and archive naming finalized in ADR 0002 and `src/`). The hash key and archive path format in decision 3 were superseded by [ADR 0003](./0003-readable-slugs-script-configs-and-public-host.md).
 
 ## Context
 
