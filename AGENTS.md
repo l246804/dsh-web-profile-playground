@@ -1,46 +1,51 @@
 # AGENTS.md
 
-## Commands
+## 常用命令
 
-This repository uses Vite+ (`vp`). Run `vp install` after pulling, and run `pnpm run ci` (`vp run build` + `vp check` + `vp run typecheck` + `vp test`) before finishing code changes. `bumpp` also runs `pnpm run ci` automatically via `preversion` before a release.
+本仓库使用 Vite+（`vp`）。拉取代码后先运行 `vp install`，改完代码在提交前运行 `pnpm run ci` 跑完整检查链（构建、检查、类型检查和测试）。`bumpp` 发版前也会通过 `preversion` 自动执行同一套检查。
 
-## Domain and architecture
+## 术语、决策与模块边界
 
-- Follow [docs/agents/domain.md](docs/agents/domain.md) and [GLOSSARY.md](GLOSSARY.md) for canonical terms. Check whether a new or changed design trade-off warrants an ADR in [docs/adr/](docs/adr/).
-- Before changing a module boundary, consult [docs/architecture.md](docs/architecture.md) and update its module table together with [docs/architecture.zh.md](docs/architecture.zh.md).
+- 术语以 [GLOSSARY.md](GLOSSARY.md) 为准。查阅已记录的设计决策请按 [docs/agents/domain.md](docs/agents/domain.md) 指引进行；新增了影响面较大的取舍时，考虑在 [docs/adr/](docs/adr/) 中补充 ADR。
+- 模块划分与依赖关系统一记录在 [docs/architecture.md](docs/architecture.md)。改动模块边界时，先读这份文档，并同步更新它的模块表及中文版 [docs/architecture.zh.md](docs/architecture.zh.md)。
 
-## Sync docs when `src/` changes
+<a id="sync-docs-with-code"></a>
+## 改动源码时同步文档与技能
 
-Whenever you change behavior, flags, JSON output, configuration rules, exit codes or shipped files under `src/`, update every affected doc and skill counterpart in the same change. Start from the changed source file and trace its callers rather than relying on memory.
+修改 `src/` 中的行为、参数、输出格式或校验规则时，必须在同一次改动里同步更新受影响的文档和随包技能。先顺着代码和调用关系确认影响面，不要只改最容易看到的一处。
 
-| Changed files | Typical impact | Documents to review and sync in the same change |
-| --- | --- | --- |
-| `src/cli.ts` | Subcommands, flags, JSON envelopes, exit codes, error labels, `knownNames` | Root `README.md` + `README.zh.md` (`CLI contract` / `命令行契约` and Quick start commands); `SKILL.md` + `SKILL.zh.md` (`Workflow` commands and `CLI reference` / `命令行参考` tables); `examples/README.md` + `examples/README.zh.md` and example README pairs if command examples change; `docs/architecture.md` + `docs/architecture.zh.md` (`cli` row) |
-| `src/config.ts`, `src/scenario.ts`, `src/seed.ts` | Config, scenario or seed fields, defaults, strict schema, merge rules, seed conflicts | Root `README.md` + `README.zh.md` (`Configuration` / `配置` tables and rules); `SKILL.md` + `SKILL.zh.md` (`Choose the mode` / `选择使用模式` checks and `CONFIG` error table); `examples/**/playground.config.ts` and scenario files plus their README pairs if any seed rules affect them |
-| `src/prepare.ts`, `src/worker.ts`, `src/container.ts` | Worker lifecycle, `state.json` fields, `prepare` `data` fields, `stop` scope, archives, ports, mounts, network modes, runtime paths | Root `README.md` + `README.zh.md` (`Overview`, `Quick start`, `prepare` `data` fields, `stop` and `list` notes); `SKILL.md` + `SKILL.zh.md` (`Workflow` steps, `prepare` `data` table, `Session evidence` / `会话证据` paths); `docs/architecture.md` + `docs/architecture.zh.md` (`prepare`, `worker`, `container` rows and runtime layout) |
-| `src/image.ts`, `docker/` | Image tag format, host `dsh --version` pinning, image build, `doctor` checks, container entrypoint | Root `README.md` + `README.zh.md` (`Requirements` / `环境要求`, `Containers and network` / `容器与网络`, `doctor` and `image build` rows); `SKILL.md` + `SKILL.zh.md` (`Workflow` environment check step and `doctor` / `image build` rows); `CONTRIBUTING.md` + `CONTRIBUTING.zh.md` if Docker setup changes |
-| `src/skill.ts`, `skills/` | Skill file path resolution, skill workflow and rules, bundled skill files | `SKILL.md` + `SKILL.zh.md` together; root `README.md` + `README.zh.md` (`Verification skill` / `验证技能` section and `skill` command row); `docs/architecture.md` + `docs/architecture.zh.md` (`skill` row); `tests/smoke.test.ts` and `tests/cli.test.ts` if skill filenames or language options change |
-| `src/package-meta.ts`, `package.json` | `engines.node` or `engines.dsh`, `bin` name, `files` published to npm, package name | Root `README.md` + `README.zh.md` (badges, `Requirements`, `Containers and network` DSH compatibility note); `CONTRIBUTING.md` + `CONTRIBUTING.zh.md` if setup or publishing steps change; `docker/Dockerfile` if `PNPM_VERSION` changes |
+按改动影响的职责范围核对：
 
-Also check all docs and skill files for removed or renamed CLI flags, `error.code` strings, JSON field names or paths by grepping the repository for the old name. After editing command examples or scripts in skills or READMEs, run them to verify they work.
+| 改动类型 | 需要同步核对的内容 |
+| --- | --- |
+| 命令行行为、命令参数、`--json` 输出结构、错误码或退出码 | 两份根 README 中的命令行契约和快速开始命令；两份随包技能中的工作流程步骤和命令行参考；示例 README 里对应的命令示例；架构文档中命令行相关模块的说明 |
+| 配置项、场景定义、种子配置字段、默认值、校验规则或合并规则 | 两份根 README 的配置章节；两份随包技能里关于选择目标与场景、确认前置条件的说明和配置类错误说明；示例目录下的配置文件与场景文件，以及受影响的示例 README |
+| 工作实例的生命周期、状态文件字段、`prepare` 返回值、`stop` 的停止范围、归档、挂载或网络行为 | 两份根 README 的概览、快速开始、`prepare` 返回字段及 `list`/`stop` 说明；两份随包技能的工作流步骤、返回字段表和会话证据路径说明；架构文档中的运行时与目录布局说明 |
+| 工作实例镜像、版本对齐规则、`doctor` 环境检查或 `Dockerfile` | 两份根 README 的环境要求、容器与网络章节和对应命令说明；两份随包技能的环境检查步骤；涉及本地开发镜像构建时同步两份贡献指南 |
+| 技能文件本身的内容、工作流规则，或查找技能文件路径的逻辑 | 中英文两份技能必须一起改；两份根 README 的验证技能章节；架构文档中技能模块的说明；若技能文件名或语言选项变了，同步更新相关测试 |
+| 包版本要求（Node、DSH、pnpm）、包名、命令名或发布打包范围 | 两份根 README 的徽标与环境要求说明；两份贡献指南里的环境搭建与发布步骤；涉及基础镜像 pnpm 版本时同步 Dockerfile |
 
-## Documentation ownership and localization
+执行两项兜底检查：
+1. 凡是有参数名、字段名、错误码或文件路径被改名或删除，在仓库内全局搜索旧名字，清理所有文档、技能、注释和测试里的残留。
+2. 改过 README 或技能里的命令示例和脚本后，实际运行验证它们能用，不要只凭阅读确认。
 
-Each fact has one canonical home; other files link to it instead of restating it:
+<a id="doc-ownership-and-i18n"></a>
+## 文档归属与本地化规则
 
-- CLI contract and configuration reference live in `README.md` and `README.zh.md`.
-- Agent verification workflow lives in `skills/dsh-web-profile-playground/SKILL.md` and `SKILL.zh.md`. The skill must stay self-contained and never refer agents to `README.md` or `GLOSSARY.md` for rules.
-- Contribution prerequisites, checks, pull request and localization rules live in `CONTRIBUTING.md` and `CONTRIBUTING.zh.md`.
-- Module boundaries and internal runtime mechanics live in `docs/architecture.md` and `docs/architecture.zh.md`.
-- Each `examples/README.md` pair holds shared prerequisites and command entry points; each `examples/<name>/README.md` pair documents only that example's specifics.
+每类信息只在一个地方维护，其他文档链接过去而不是重复抄写：
 
-Localization rules:
+- 用户面向的命令行契约和配置说明：根目录 `README.md` 与 `README.zh.md`。
+- 教智能体驱动工作实例的操作流程：随包技能 `skills/` 下的中英文技能文件。技能必须自成一体，不得让智能体去查 `README.md` 或 `GLOSSARY.md` 才能干活，也不要写入其他项目的专有概念。
+- 贡献流程与提交检查规则：`CONTRIBUTING.md` 与 `CONTRIBUTING.zh.md`。
+- 内部模块边界和运行机制：`docs/architecture.md` 与 `docs/architecture.zh.md`。
+- 示例文档：示例总览写共用前提与命令入口，各示例子目录只写该示例特有的内容。
 
-- English prose lives in `.md` files and Chinese translations in matching `.zh.md` files beside them, each with an `English · 中文` switcher near the top. Never mix Chinese paragraphs into English docs or leave untranslated English prose in Chinese docs. Keep code identifiers, flags, paths and error codes in backticks, and avoid unnecessary parenthetical asides or glosses.
-- Keep paired files structurally aligned: matching headings, identical `<a id="...">` ids in READMEs, and for `SKILL.md` and `SKILL.zh.md` identical line count, line alignment, inline backtick sequences and character-identical code blocks.
-- Follow [GLOSSARY.md](GLOSSARY.md) terms. Links in `.zh.md` files point to the `.zh.md` counterpart when one exists and to the `.md` file otherwise. Use short descriptive link text rather than raw paths.
-- For `docs/adr/NNNN-*.md` and its `.zh.md` counterpart, keep historical decisions faithful in both when editing.
+本地化与写作约定：
 
-## Commits
+- 正文按语言分开：英文写在 `.md`，中文译文放在同目录的 `.zh.md`，文件开头保留 `English · 中文` 切换链接。不要把中文段落混进英文文档，或在中文文档里留下未翻译的英文段落；代码标识符、参数、路径和错误码保留英文并加反引号。链接文字用简短说明而不是直接贴路径，尽量少用括号补充说明。
+- 中英配对文件保持结构对应：标题层级一致，根 README 的显式 `<a id="...">` 保持一致；中英文两份技能还要做到行数相同、逐行对齐、行内反引号代码片段顺序一致、代码块内容完全相同。中文文件里的链接在有 `.zh.md` 版本时优先指向中文版。
+- ADR 的历史结论保持原意，修改某份 ADR 时同步它的中文版。
 
-Use [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): subject`. Release notes are generated by `changelogithub` from commit messages.
+## 提交规范
+
+提交信息遵循 Conventional Commits：`type(scope): subject`。发版说明由 `changelogithub` 根据提交信息自动生成。

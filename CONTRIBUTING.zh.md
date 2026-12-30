@@ -36,7 +36,7 @@ pnpm run ci
 
 - 一个 PR 只聚焦一个问题，并带上这次改动所需的文档更新。
 - 提交信息使用 Conventional Commits，格式为 `type(scope): subject`，例如 `feat(cli): ...` 或 `fix(seed): ...`。发版说明由 `changelogithub` 根据这些提交信息生成。
-- 在同一个 PR 里把所有受影响的成对文档同步更新。修改 `src/` 源码时，按 [AGENTS.md](./AGENTS.md#sync-docs-when-src-changes) 中的同步矩阵逐项核对，不要只改一处。
+- 在同一个 PR 里把所有受影响的成对文档同步更新。修改 `src/` 源码时，按 [AGENTS.md](./AGENTS.md#sync-docs-with-code) 中的同步矩阵逐项核对，不要只改一处。
 - 英文 `.md` 和中文 `.zh.md` 必须一起修改并保持标题层级一致。`SKILL.md` 和 `SKILL.zh.md` 还要保持行数相同、逐行对齐且代码块完全相同。技能必须保持自包含，不要让读者去 `README.md` 或 `GLOSSARY.md` 查规则。
 - 版本号升级、打标签和发布只由维护者处理。维护者运行 `pnpm release` 会先执行 `preversion`、更新 `package.json` 并推送标签，从而触发 `.github/workflows/release.yml`。
 
