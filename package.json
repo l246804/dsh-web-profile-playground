@@ -1,6 +1,6 @@
 {
   "name": "dsh-web-profile-playground",
-  "version": "0.1.0",
+  "version": "0.1.0-beta.1",
   "description": "Unofficial web profile playground for DeepSeek Harness plugin authors. Run a real DSH web profile in an isolated worker.",
   "keywords": [
     "deepseek-harness",
@@ -46,7 +46,7 @@
   },
   "scripts": {
     "ci": "vp run build && vp check && vp run typecheck && vp test",
-    "preversion": "pnpm run ci",
+    "prerelease": "pnpm run ci",
     "release": "bumpp",
     "prepublishOnly": "vp run build"
   },
