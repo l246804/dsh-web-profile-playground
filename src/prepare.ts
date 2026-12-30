@@ -15,12 +15,15 @@ import {
 import { createServer } from "node:net";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
+import { stringify } from "yaml";
+
 import type { ResolvedPlaygroundConfig } from "./config.ts";
 import {
   CONTAINER_LAYOUT,
   containerName,
   containerSpec,
   dockerRunArgs,
+  isLoopbackHost,
   runCommand,
   WORKER_PROFILE_NAME,
   type ContainerMount,
@@ -37,13 +40,16 @@ import {
 } from "./seed.ts";
 import {
   acquireLock,
+  listArchivedWorkers,
+  listWorkerSlugs,
+  markArchived,
   markFailed,
   markRunning,
   markStopped,
   readWorkerState,
   startWorker,
-  workerKey,
   workerPaths,
+  workerSlug,
   type WorkerPaths,
   type WorkerState,
 } from "./worker.ts";
@@ -86,12 +92,23 @@ interface PreparedRunPlan {
   mounts: ContainerMount[];
 }
 
-/** Validate and resolve every config-derived input before stopping containers or moving directories. */
-async function buildRunPlan(
+/** One target seed that passed every static check, with its resolved host environment. */
+export interface ValidatedSeed {
+  seed: MergedSeed;
+  env: Record<string, string>;
+  mounts: ContainerMount[];
+}
+
+/**
+ * Static validation of one target seed, optionally merged with a scenario: the target
+ * exists and applies, seed conflicts surface, every `${VAR}` resolves, and every
+ * package, asset and mount source exists on disk. Shared by `prepare` and `doctor`.
+ */
+export function validateTargetSeed(
   config: ResolvedPlaygroundConfig,
   target: string,
-  scenario: LoadedScenario | null,
-): Promise<PreparedRunPlan> {
+  scenario: LoadedScenario | null = null,
+): ValidatedSeed {
   const targetSeed = config.targets[target];
   if (!Object.hasOwn(config.targets, target) || targetSeed === undefined) {
     throw new UsageError(
@@ -121,6 +138,16 @@ async function buildRunPlan(
     target: mount.target,
     readonly: mount.readonly ?? true,
   }));
+  return { seed, env, mounts };
+}
+
+/** Validate and resolve every config-derived input before stopping containers or moving directories. */
+async function buildRunPlan(
+  config: ResolvedPlaygroundConfig,
+  target: string,
+  scenario: LoadedScenario | null,
+): Promise<PreparedRunPlan> {
+  const { seed, env, mounts } = validateTargetSeed(config, target, scenario);
 
   const version = await dshVersion();
   const problems = await imageProblems(config.runtime.containerCommand, version);
@@ -283,12 +310,12 @@ export async function seedProfile(
   const layers = patchLayersFor(seed.profile.patch);
   if (layers.profile.length > 0) {
     mkdirSync(dirname(profilePatchFile), { recursive: true });
-    writeFileSync(profilePatchFile, `${JSON.stringify(layers.profile, null, 2)}\n`, "utf8");
+    writeFileSync(profilePatchFile, stringify(layers.profile, { lineWidth: 0 }), "utf8");
   }
 
   writeFileSync(
     join(paths.dshHome, "cordis.patch.yml"),
-    `${JSON.stringify(layers.dshHome, null, 2)}\n`,
+    stringify(layers.dshHome, { lineWidth: 0 }),
     "utf8",
   );
   seedProfileHomeFiles(config, seed, paths);
@@ -305,9 +332,9 @@ async function runSetupContainer(
   context: SeedProfileContext,
   script: string,
 ): Promise<void> {
-  const name = `${containerName(paths.key)}-setup`;
+  const name = `${containerName(paths.slug)}-setup`;
   const spec = containerSpec({
-    key: paths.key,
+    slug: paths.slug,
     image: context.image,
     paths,
     networkMode: config.runtime.networkMode,
@@ -344,9 +371,9 @@ export function findDshUrl(log: string): string | null {
   return found ?? null;
 }
 
-export function normalizeDshUrl(value: string, hostPort: number): string {
+export function normalizeDshUrl(value: string, hostPort: number, publicHost = "127.0.0.1"): string {
   const url = new URL(value);
-  url.hostname = "127.0.0.1";
+  url.hostname = publicHost;
   url.port = String(hostPort);
   return url.toString();
 }
@@ -370,11 +397,11 @@ export function extractStartupWarnings(log: string): string[] {
   return warnings;
 }
 
-async function findFreePort(): Promise<number> {
+async function findFreePort(host: string): Promise<number> {
   return new Promise((resolvePromise, reject) => {
     const server = createServer();
     server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
+    server.listen(0, host, () => {
       const address = server.address();
       const port = typeof address === "object" && address !== null ? address.port : 0;
       server.close(() => resolvePromise(port));
@@ -445,6 +472,7 @@ async function waitForUrl(
   name: string,
   logFile: string,
   hostPort: number,
+  publicHost: string,
   timeoutMs: number,
 ): Promise<string> {
   const deadline = Date.now() + timeoutMs;
@@ -454,7 +482,7 @@ async function waitForUrl(
     log = combineLogStreams(logs.stdout, logs.stderr);
     const found = findDshUrl(log);
     if (found !== null) {
-      const url = normalizeDshUrl(found, hostPort);
+      const url = normalizeDshUrl(found, hostPort, publicHost);
       writeFileSync(logFile, `${log.trimEnd()}\n`);
       const remaining = Math.max(0, deadline - Date.now());
       if (await waitForHttpReady(url, remaining)) return url;
@@ -482,12 +510,19 @@ async function startContainer(
   hostPort: number,
   timeoutMs: number,
 ): Promise<string> {
+  const publicHost = config.runtime.publicHost;
+  const customHost = !isLoopbackHost(publicHost);
   const spec = containerSpec({
-    key: paths.key,
+    slug: paths.slug,
     image: plan.image,
     paths,
     networkMode: config.runtime.networkMode,
     hostPort,
+    publishHost: publicHost,
+    ...(customHost ? { bindHost: publicHost } : {}),
+    webArgs: customHost
+      ? ["--public-url", `http://${publicHost}:${hostPort}/`, "--trusted-host", publicHost]
+      : [],
     extraMounts: plan.mounts,
     extraEnv: plan.env,
   });
@@ -504,6 +539,7 @@ async function startContainer(
       spec.name,
       paths.logFile,
       hostPort,
+      publicHost,
       timeoutMs,
     );
   } catch (error) {
@@ -515,13 +551,25 @@ async function startContainer(
 /**
  * Move a worker directory out of the way instead of deleting it: reset keeps the evidence.
  * Returns the archive path, or null when there was no directory to archive.
+ * The archive lives at stateDir/archive/<slug>/<timestamp> and records the archived state
+ * before the move, so the kept state.json never claims the worker still runs.
  * Only a cross-device rename (EXDEV) falls back to copy and remove.
  */
-export function archiveWorkerDir(stateDir: string, key: string, paths: WorkerPaths): string | null {
+export function archiveWorkerDir(
+  stateDir: string,
+  slug: string,
+  paths: WorkerPaths,
+): string | null {
   if (!existsSync(paths.root)) return null;
-  mkdirSync(join(stateDir, "archive"), { recursive: true });
-  const stamp = new Date().toISOString().replaceAll(":", "-");
-  const archiveDir = join(stateDir, "archive", `${key}-${stamp}-${process.pid}`);
+  const bucket = join(resolve(stateDir), "archive", slug);
+  const stamp = new Date().toISOString().replaceAll(":", "-").replaceAll(".", "-");
+  let archiveDir = join(bucket, stamp);
+  if (existsSync(archiveDir)) archiveDir = join(bucket, `${stamp}-${process.pid}`);
+  for (let suffix = 1; existsSync(archiveDir); suffix += 1) {
+    archiveDir = join(bucket, `${stamp}-${process.pid}-${suffix}`);
+  }
+  mkdirSync(bucket, { recursive: true });
+  markArchived(paths);
   try {
     renameSync(paths.root, archiveDir);
   } catch (error) {
@@ -538,11 +586,11 @@ export function archiveWorkerDir(stateDir: string, key: string, paths: WorkerPat
 export async function prepareWorker(options: PrepareWorkerOptions): Promise<PreparedWorker> {
   const { config, target, scenario = null, reset = false } = options;
   const plan = await buildRunPlan(config, target, scenario);
-  const hostPort = options.hostPort ?? (await findFreePort());
+  const hostPort = options.hostPort ?? (await findFreePort(config.runtime.publicHost));
 
-  const key = workerKey(config.configFile, target, scenario?.id ?? null);
-  const paths = workerPaths(config.runtime.stateDir, key);
-  const name = containerName(key);
+  const slug = workerSlug(target, scenario?.id ?? null);
+  const paths = workerPaths(config.runtime.stateDir, slug);
+  const name = containerName(slug);
   const label = `target "${target}"${scenario ? ` scenario "${scenario.id}"` : " (manual preview)"}`;
   const release = acquireLock(paths, label);
 
@@ -570,19 +618,28 @@ export async function prepareWorker(options: PrepareWorkerOptions): Promise<Prep
     // Corrupted state.json throws ConfigError with manual-recovery instructions before touching anything.
     const existing = readWorkerState(paths);
     if (existing !== null) {
+      if (existing.configFile !== config.configFile) {
+        throw new UsageError(
+          `worker ${slug} at ${paths.root} belongs to config ${existing.configFile}, but the current config is ${config.configFile}. Set a different runtime.stateDir for each config file.`,
+        );
+      }
       if (!reset) {
-        throw new UsageError(`worker ${key} exists (${existing.status}); use --reset to rebuild`);
+        throw new UsageError(`worker ${slug} exists (${existing.status}); use --reset to rebuild`);
       }
     } else if (!reset && existsSync(paths.root)) {
-      throw new UsageError(`worker ${key} already exists; use --reset to rebuild`);
+      throw new UsageError(`worker ${slug} already exists; use --reset to rebuild`);
     }
 
     await stopContainer(config.runtime.containerCommand, name);
     const archiveDir = reset
-      ? (archiveWorkerDir(config.runtime.stateDir, key, paths) ?? undefined)
+      ? (archiveWorkerDir(config.runtime.stateDir, slug, paths) ?? undefined)
       : undefined;
 
-    startWorker(paths, { target, scenarioId: scenario?.id ?? null });
+    startWorker(paths, {
+      target,
+      scenarioId: scenario?.id ?? null,
+      configFile: config.configFile,
+    });
     try {
       seedWorkspace(config, plan.seed, paths);
       await seedProfile(config, plan.seed, paths, {
@@ -625,17 +682,60 @@ export async function prepareWorker(options: PrepareWorkerOptions): Promise<Prep
 
 export async function stopWorker(
   config: ResolvedPlaygroundConfig,
-  key: string,
+  target: string,
+  scenarioId: string | null = null,
 ): Promise<WorkerState> {
-  const paths = workerPaths(config.runtime.stateDir, key);
-  const release = acquireLock(paths, `worker ${key}`);
+  const slug = workerSlug(target, scenarioId);
+  const paths = workerPaths(config.runtime.stateDir, slug);
+  const release = acquireLock(paths, `worker ${slug}`);
   try {
     const state = readWorkerState(paths);
-    if (state === null) throw new UsageError(`worker ${key} does not exist`);
+    if (state === null) throw new UsageError(`worker ${slug} does not exist`);
     if (state.status === "stopped") return state;
     await stopContainer(config.runtime.containerCommand, state.containerName);
     return markStopped(paths);
   } finally {
     release();
   }
+}
+
+/**
+ * Remove archived or stopped worker directories. `--archived` drops every archive
+ * bucket; `--stopped` drops the directories of stopped and failed workers, keeps the
+ * lock files, leaves running and preparing workers alone and skips unreadable state
+ * files so one corrupt directory never blocks cleaning the rest.
+ */
+export function cleanWorkers(
+  config: ResolvedPlaygroundConfig,
+  options: { archived: boolean; stopped: boolean },
+): string[] {
+  const stateDir = config.runtime.stateDir;
+  const removed: string[] = [];
+  if (options.archived) {
+    for (const bucket of listArchivedWorkers(stateDir)) {
+      rmSync(bucket, { recursive: true, force: true });
+      removed.push(bucket);
+    }
+  }
+  if (options.stopped) {
+    for (const slug of listWorkerSlugs(stateDir)) {
+      const paths = workerPaths(stateDir, slug);
+      let state: WorkerState | null;
+      try {
+        state = readWorkerState(paths);
+      } catch {
+        continue;
+      }
+      if (state === null) continue;
+      if (state.status !== "stopped" && state.status !== "failed") continue;
+      const release = acquireLock(paths, `worker ${slug}`);
+      try {
+        rmSync(paths.root, { recursive: true, force: true });
+        removed.push(paths.root);
+      } finally {
+        release();
+      }
+    }
+  }
+  return removed.sort((left, right) => left.localeCompare(right));
 }

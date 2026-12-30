@@ -1,11 +1,11 @@
 import { statSync } from "node:fs";
-import { resolve } from "node:path";
+import { extname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { globSync } from "tinyglobby";
 import { z } from "zod";
 
-import type { ResolvedPlaygroundConfig } from "./config.ts";
+import { SCRIPT_EXTENSIONS, type ResolvedPlaygroundConfig } from "./config.ts";
 import { ScenarioError } from "./errors.ts";
 import { SeedFields } from "./seed.ts";
 
@@ -76,7 +76,16 @@ function scenarioFiles(config: ScenarioConfig): string[] {
     absolute: false,
     onlyFiles: true,
   });
-  return [...new Set(matched.map((match) => resolve(config.configDir, match)))].sort();
+  const files = [...new Set(matched.map((match) => resolve(config.configDir, match)))].sort();
+  for (const file of files) {
+    const extension = extname(file).toLowerCase();
+    if (!(SCRIPT_EXTENSIONS as readonly string[]).includes(extension)) {
+      throw new ScenarioError(
+        `scenario file ${file} is not supported: scenarios must be script modules, expected one of ${SCRIPT_EXTENSIONS.join(", ")} (got "${extension || "no extension"}")`,
+      );
+    }
+  }
+  return files;
 }
 
 function assertKnownTargets(scenario: LoadedScenario, targets: Record<string, unknown>): void {

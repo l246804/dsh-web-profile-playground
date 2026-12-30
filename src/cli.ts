@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { existsSync, readdirSync } from "node:fs";
 import { Command, CommanderError } from "commander";
 
 import { loadPlaygroundConfig, type ResolvedPlaygroundConfig } from "./config.ts";
@@ -13,10 +12,16 @@ import {
   PACKAGE_VERSION,
   satisfiesNodeEngine,
 } from "./package-meta.ts";
-import { prepareWorker, stopWorker } from "./prepare.ts";
+import { cleanWorkers, prepareWorker, stopWorker, validateTargetSeed } from "./prepare.ts";
 import { loadScenarioById, loadScenarios } from "./scenario.ts";
 import { skillFilePath } from "./skill.ts";
-import { listWorkerStates, workerKey, workerPaths } from "./worker.ts";
+import {
+  listWorkerSlugs,
+  listWorkerStates,
+  readWorkerState,
+  workerPaths,
+  type WorkerState,
+} from "./worker.ts";
 
 type Check = { name: string; ok: boolean; detail: string };
 type Options = Record<string, string | boolean | undefined>;
@@ -31,7 +36,12 @@ function reportFailure(commandLabel: string, error: unknown, json: boolean): voi
   const exitCode = isKnown ? error.exitCode : 1;
   const message = error instanceof Error ? error.message : String(error);
   if (json) {
-    printJson({ ok: false, command: commandLabel, error: { code, message } });
+    printJson({
+      ok: false,
+      command: commandLabel,
+      error: { code, message },
+      ...(isKnown && error.data !== undefined ? { data: error.data } : {}),
+    });
   } else {
     console.error(`${commandLabel}: ${message}`);
   }
@@ -62,6 +72,28 @@ function withCommonOptions(cmd: Command): Command {
   return cmd
     .option("--config <path>", "Path to playground.config.*")
     .option("--json", "Print one JSON line on stdout");
+}
+
+/** Static config checks for doctor: every scenario loads and every seed reference resolves. */
+async function checkConfig(config: ResolvedPlaygroundConfig): Promise<Check> {
+  try {
+    const scenarios = await loadScenarios(config);
+    for (const target of Object.keys(config.targets)) {
+      validateTargetSeed(config, target, null);
+    }
+    for (const scenario of scenarios) {
+      for (const target of scenario.targets ?? Object.keys(config.targets)) {
+        validateTargetSeed(config, target, scenario);
+      }
+    }
+    return { name: "config", ok: true, detail: "ok" };
+  } catch (error) {
+    return {
+      name: "config",
+      ok: false,
+      detail: error instanceof Error ? error.message : String(error),
+    };
+  }
 }
 
 function buildProgram(): Command {
@@ -108,20 +140,23 @@ function buildProgram(): Command {
             detail: problems.join("; ") || "ready",
           });
         }
+        if (config !== null) checks.push(await checkConfig(config));
 
         const ok = checks.every((check) => check.ok);
+        const failedChecks = checks.filter((check) => !check.ok);
+        const failedNames = failedChecks.map((check) => check.name);
+        const configOnly = failedChecks.every((check) => check.name === "config");
         if (json) {
           if (ok) {
             printJson({ ok: true, command: "doctor", data: { checks } });
           } else {
-            const failed = checks
-              .filter((check) => !check.ok)
-              .map((check) => check.name)
-              .join(", ");
             printJson({
               ok: false,
               command: "doctor",
-              error: { code: "ENVIRONMENT", message: `environment checks failed: ${failed}` },
+              error: {
+                code: configOnly ? "CONFIG" : "ENVIRONMENT",
+                message: `doctor checks failed: ${failedNames.join(", ")}`,
+              },
               data: { checks },
             });
           }
@@ -130,7 +165,7 @@ function buildProgram(): Command {
             console.log(`${check.ok ? "ok" : "FAIL"} ${check.name}: ${check.detail}`);
           }
         }
-        if (!ok) process.exitCode = 2;
+        if (!ok) process.exitCode = configOnly ? 1 : 2;
       }),
     ),
   );
@@ -188,7 +223,7 @@ function buildProgram(): Command {
               })),
               workers: states.map((state) => ({
                 ...state,
-                paths: workerPaths(config.runtime.stateDir, state.key),
+                paths: workerPaths(config.runtime.stateDir, state.slug),
               })),
             },
           });
@@ -196,7 +231,9 @@ function buildProgram(): Command {
           for (const scenario of scenarios)
             console.log(`scenario ${scenario.id}\t${scenario.file}`);
           for (const state of states) {
-            console.log(`worker ${state.key}\t${state.status}\t${state.url ?? ""}`);
+            console.log(
+              `worker ${state.slug}\t${state.target}\t${state.scenario ?? "-"}\t${state.status}\t${state.url ?? ""}`,
+            );
           }
         }
       }),
@@ -228,7 +265,9 @@ function buildProgram(): Command {
           ...(hostPort === undefined ? {} : { hostPort }),
         });
         const data = {
-          key: result.state.key,
+          slug: result.state.slug,
+          target: result.state.target,
+          scenario: result.state.scenario,
           url: result.url,
           home: result.paths.home,
           dshHome: result.paths.dshHome,
@@ -242,7 +281,8 @@ function buildProgram(): Command {
         };
         if (opts.json === true) printJson({ ok: true, command: "prepare", data });
         else {
-          console.log(`worker ${data.key}: ${data.url}`);
+          console.log(`worker ${data.slug}: ${data.url}`);
+          console.log(`  target ${data.target}  scenario ${data.scenario ?? "-"}`);
           console.log(`  workspace ${data.workspace}`);
           console.log(`  dshHome ${data.dshHome}`);
           console.log(`  home ${data.home}`);
@@ -266,40 +306,83 @@ function buildProgram(): Command {
     ).action(
       runSafely("stop", async (opts) => {
         const config = await readConfig(opts);
-        const stopped = [];
+        const stopped: WorkerState[] = [];
         if (opts.all === true) {
           if (opts.target !== undefined) {
             throw new UsageError("pass either --target or --all, not both");
           }
           const dir = config.runtime.stateDir;
-          const candidates = existsSync(dir)
-            ? readdirSync(dir, { withFileTypes: true })
-                .filter(
-                  (entry) =>
-                    entry.isDirectory() &&
-                    entry.name !== "archive" &&
-                    existsSync(`${dir}/${entry.name}/state.json`),
-                )
-                .map((entry) => entry.name)
-                .sort()
-            : [];
           let firstFailure: unknown = null;
-          for (const key of candidates) {
+          for (const slug of listWorkerSlugs(dir)) {
+            let state: WorkerState | null;
             try {
-              stopped.push(await stopWorker(config, key));
+              state = readWorkerState(workerPaths(dir, slug));
+            } catch (error) {
+              firstFailure ??= error;
+              continue;
+            }
+            if (state === null) continue;
+            try {
+              stopped.push(await stopWorker(config, state.target, state.scenario));
             } catch (error) {
               firstFailure ??= error;
             }
           }
-          if (firstFailure !== null) throw firstFailure;
+          if (firstFailure !== null) {
+            if (firstFailure instanceof PlaygroundError) {
+              throw new PlaygroundError(
+                firstFailure.message,
+                firstFailure.code,
+                firstFailure.exitCode,
+                {
+                  cause: firstFailure,
+                  data: { stopped },
+                },
+              );
+            }
+            throw firstFailure;
+          }
         } else {
           const target = typeof opts.target === "string" ? opts.target : undefined;
           if (target === undefined || target === "") throw new UsageError("pass --target or --all");
+          if (!Object.hasOwn(config.targets, target)) {
+            throw new UsageError(
+              `unknown target "${target}"; targets: ${Object.keys(config.targets).join(", ")}`,
+            );
+          }
           const scenarioId = typeof opts.scenario === "string" ? opts.scenario : null;
-          stopped.push(await stopWorker(config, workerKey(config.configFile, target, scenarioId)));
+          stopped.push(await stopWorker(config, target, scenarioId));
         }
         if (opts.json === true) printJson({ ok: true, command: "stop", data: { stopped } });
-        else for (const state of stopped) console.log(`stopped ${state.key}`);
+        else {
+          for (const state of stopped) {
+            console.log(
+              `stopped ${state.slug} (target ${state.target}, scenario ${state.scenario ?? "-"})`,
+            );
+          }
+        }
+      }),
+    ),
+  );
+
+  program.addCommand(
+    withCommonOptions(
+      configureCommand(
+        new Command("clean")
+          .description("Remove archived or stopped worker directories")
+          .option("--archived", "Remove every archived worker directory")
+          .option("--stopped", "Remove stopped and failed worker directories"),
+      ),
+    ).action(
+      runSafely("clean", async (opts) => {
+        const archived = opts.archived === true;
+        const stopped = opts.stopped === true;
+        if (archived === stopped)
+          throw new UsageError("pass either --archived or --stopped for clean");
+        const config = await readConfig(opts);
+        const removed = cleanWorkers(config, { archived, stopped });
+        if (opts.json === true) printJson({ ok: true, command: "clean", data: { removed } });
+        else for (const path of removed) console.log(`removed ${path}`);
       }),
     ),
   );
@@ -354,7 +437,7 @@ async function main(argv: string[]): Promise<void> {
   } catch (error) {
     if (error instanceof CommanderError && error.exitCode === 0) return;
     if (error instanceof CommanderError) {
-      const knownNames = ["doctor", "image", "list", "prepare", "skill", "stop"];
+      const knownNames = ["clean", "doctor", "image", "list", "prepare", "skill", "stop"];
       const first = argv.find((arg) => knownNames.includes(arg)) ?? CLI_BIN_NAME;
       const label = first === "image" && argv.includes("build") ? "image build" : first;
       const wantsJson = argv.includes("--json") || argv.includes("--json=true");

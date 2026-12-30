@@ -117,8 +117,37 @@ process.exit(0);
   return bin;
 }
 
+function writeWorkerState(
+  stateDir: string,
+  slug: string,
+  status: string,
+  configFile: string,
+): string {
+  const root = join(stateDir, "workers", slug);
+  mkdirSync(root, { recursive: true });
+  writeFileSync(
+    join(root, "state.json"),
+    `${JSON.stringify(
+      {
+        slug,
+        configFile,
+        target: slug,
+        scenario: null,
+        status,
+        containerName: `dsh-playground-${slug}`,
+        createdAt: "2026-12-30T09:00:00.000Z",
+        updatedAt: "2026-12-30T09:00:00.000Z",
+      },
+      null,
+      2,
+    )}\n`,
+    "utf8",
+  );
+  return root;
+}
+
 describe("cli --json contract end to end", () => {
-  it("runs doctor, list, prepare, reset and stop with one-line JSON and exit codes", async () => {
+  it("runs doctor, list, prepare, reset, scenario workers and stop with one-line JSON and exit codes", async () => {
     const dir = tempDir();
     const bin = writeFakeBinaries(dir);
     writeFileSync(
@@ -146,9 +175,10 @@ describe("cli --json contract end to end", () => {
     expect(doctorJson.ok).toBe(true);
     expect(doctorJson.command).toBe("doctor");
     const doctorData = doctorJson.data as {
-      checks: Array<{ name: string; ok: boolean }>;
+      checks: Array<{ name: string; ok: boolean; detail: string }>;
     };
     expect(doctorData.checks.every((check) => check.ok)).toBe(true);
+    expect(doctorData.checks.some((check) => check.name === "config" && check.ok)).toBe(true);
     expect(doctorData).not.toHaveProperty("skillPath");
 
     const list = await runCli(dir, env, ["list", "--json"]);
@@ -184,25 +214,54 @@ describe("cli --json contract end to end", () => {
       const prepareJson = oneJson(prepare.stdout);
       expect(prepareJson.ok).toBe(true);
       const data = prepareJson.data as {
-        key: string;
+        slug: string;
+        target: string;
+        scenario: string | null;
         url: string;
         home: string;
         dshHome: string;
+        profileHome: string;
         workspace: string;
         documents: string;
         stateFile: string;
         scenarioFile: string | null;
         archiveDir?: string;
       };
+      expect(data.slug).toBe("baseline");
+      expect(data.target).toBe("baseline");
+      expect(data.scenario).toBeNull();
+      expect(data).not.toHaveProperty("key");
       expect(data.url).toBe(`http://127.0.0.1:${port}/?token=abc`);
+      expect(data.stateFile).toBe(join(dir, "state", "workers", "baseline", "state.json"));
       expect(existsSync(data.home)).toBe(true);
       expect(existsSync(data.dshHome)).toBe(true);
       expect(existsSync(data.workspace)).toBe(true);
       expect(existsSync(data.documents)).toBe(true);
       expect(existsSync(data.stateFile)).toBe(true);
+      expect(existsSync(join(dir, "state", ".locks", "baseline.lock"))).toBe(true);
+      expect(existsSync(join(dir, "state", "baseline"))).toBe(false);
       expect(data.scenarioFile).toBeNull();
       expect(data).not.toHaveProperty("skillPath");
       expect(data.archiveDir).toBeUndefined();
+
+      const listed = await runCli(dir, env, ["list", "--json"]);
+      expect(listed.status).toBe(0);
+      const listedWorkers = (
+        oneJson(listed.stdout).data as {
+          workers: Array<{
+            slug: string;
+            target: string;
+            paths: { slug: string; lockFile: string };
+          }>;
+        }
+      ).workers;
+      expect(listedWorkers.map((worker) => worker.slug)).toEqual(["baseline"]);
+      expect(listedWorkers[0]?.paths.slug).toBe("baseline");
+      expect(listedWorkers[0]?.paths.lockFile).toBe(join(dir, "state", ".locks", "baseline.lock"));
+
+      const listedText = await runCli(dir, env, ["list"]);
+      expect(listedText.status).toBe(0);
+      expect(listedText.stdout).toContain("worker baseline\tbaseline\t-\trunning\t");
 
       const repeat = await runCli(dir, env, [
         "prepare",
@@ -231,19 +290,78 @@ describe("cli --json contract end to end", () => {
       expect(reset.status).toBe(0);
       const resetData = (oneJson(reset.stdout).data ?? {}) as { archiveDir?: string; home: string };
       expect(resetData.archiveDir).toBeDefined();
+      expect(
+        resetData.archiveDir?.startsWith(join(dir, "state", "archive", "baseline") + "/"),
+      ).toBe(true);
       expect(readFileSync(join(resetData.archiveDir ?? "", "home", "sessions.json"), "utf8")).toBe(
         "old session",
       );
+      const archivedState = JSON.parse(
+        readFileSync(join(resetData.archiveDir ?? "", "state.json"), "utf8"),
+      ) as { status: string; archivedAt?: string };
+      expect(archivedState.status).toBe("stopped");
+      expect(archivedState.archivedAt).toBeDefined();
       expect(existsSync(join(resetData.home, "sessions.json"))).toBe(false);
+
+      const scenarioPrepare = await runCli(dir, env, [
+        "prepare",
+        "--target",
+        "baseline",
+        "--scenario",
+        "demo",
+        "--port",
+        String(port),
+        "--json",
+      ]);
+      expect(scenarioPrepare.status).toBe(0);
+      const scenarioData = (oneJson(scenarioPrepare.stdout).data ?? {}) as {
+        slug: string;
+        scenario: string | null;
+        scenarioFile: string | null;
+      };
+      expect(scenarioData.slug).toBe("baseline--demo");
+      expect(scenarioData.scenario).toBe("demo");
+      expect(scenarioData.scenarioFile?.endsWith("scenarios/demo.mjs")).toBe(true);
 
       const stop = await runCli(dir, env, ["stop", "--target", "baseline", "--json"]);
       expect(stop.status).toBe(0);
       const stopJson = oneJson(stop.stdout);
       expect(stopJson.ok).toBe(true);
-      const stopped = (stopJson.data as { stopped: Array<{ status: string }> }).stopped;
+      const stopped = (stopJson.data as { stopped: Array<{ slug: string; status: string }> })
+        .stopped;
+      expect(stopped.map((state) => state.slug)).toEqual(["baseline"]);
       expect(stopped[0]?.status).toBe("stopped");
+      const scenarioState = JSON.parse(
+        readFileSync(join(dir, "state", "workers", "baseline--demo", "state.json"), "utf8"),
+      ) as { status: string };
+      expect(scenarioState.status).toBe("running");
+
       const stopAgain = await runCli(dir, env, ["stop", "--target", "baseline", "--json"]);
       expect(stopAgain.status).toBe(0);
+
+      const stopScenario = await runCli(dir, env, [
+        "stop",
+        "--target",
+        "baseline",
+        "--scenario",
+        "demo",
+        "--json",
+      ]);
+      expect(stopScenario.status).toBe(0);
+      const scenarioStopped = (
+        oneJson(stopScenario.stdout).data as {
+          stopped: Array<{ slug: string; status: string }>;
+        }
+      ).stopped;
+      expect(scenarioStopped.map((state) => state.slug)).toEqual(["baseline--demo"]);
+      expect(scenarioStopped[0]?.status).toBe("stopped");
+
+      const stopUnknown = await runCli(dir, env, ["stop", "--target", "not-a-target", "--json"]);
+      expect(stopUnknown.status).toBe(1);
+      expect(oneJson(stopUnknown.stdout).error).toMatchObject({ code: "USAGE" });
+      expect(String((oneJson(stopUnknown.stdout).error as { message: string }).message)).toContain(
+        "baseline",
+      );
 
       const badPort = await runCli(dir, env, [
         "prepare",
@@ -276,7 +394,7 @@ describe("cli --json contract end to end", () => {
     expect((badJson.error as { code: string }).code).toBe("ENVIRONMENT");
     expect(Array.isArray((badJson.data as { checks: unknown[] }).checks)).toBe(true);
     expect((badJson.data as Record<string, unknown>).skillPath).toBeUndefined();
-  }, 30_000);
+  }, 45_000);
 
   it("prints skill paths via the skill subcommand without config or containers", async () => {
     const dir = tempDir();
@@ -313,6 +431,45 @@ describe("cli --json contract end to end", () => {
     expect(oneJson(badFlag.stdout).error).toMatchObject({ code: "USAGE" });
   }, 15_000);
 
+  it("prints readable text lines for prepare and stop without --json", async () => {
+    const dir = tempDir();
+    const bin = writeFakeBinaries(dir);
+    writeFileSync(
+      join(dir, "playground.config.mjs"),
+      `export default { runtime: { containerCommand: ["docker"], stateDir: "state" }, targets: { baseline: {} } };\n`,
+    );
+    const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` };
+    const server = createServer((_request, response) => {
+      response.statusCode = 200;
+      response.end("ok");
+    });
+    await new Promise<void>((resolvePromise) => server.listen(0, "127.0.0.1", resolvePromise));
+    const address = server.address();
+    const port = typeof address === "object" && address !== null ? address.port : 0;
+    try {
+      const prepare = await runCli(dir, env, [
+        "prepare",
+        "--target",
+        "baseline",
+        "--port",
+        String(port),
+      ]);
+      expect(prepare.status).toBe(0);
+      const lines = prepare.stdout.trimEnd().split("\n");
+      expect(lines[0]).toBe(`worker baseline: http://127.0.0.1:${port}/?token=abc`);
+      expect(lines[1]).toBe("  target baseline  scenario -");
+      expect(lines[2]).toBe(
+        `  workspace ${join(dir, "state", "workers", "baseline", "documents", "deepseek-harness", "default-workspace")}`,
+      );
+
+      const stop = await runCli(dir, env, ["stop", "--target", "baseline"]);
+      expect(stop.status).toBe(0);
+      expect(stop.stdout).toBe("stopped baseline (target baseline, scenario -)\n");
+    } finally {
+      await new Promise<void>((resolvePromise) => server.close(() => resolvePromise()));
+    }
+  }, 20_000);
+
   it("returns one USAGE JSON line on stdout for argument errors even with --json", async () => {
     const dir = tempDir();
     const env = { ...process.env };
@@ -342,6 +499,7 @@ describe("cli --json contract end to end", () => {
     const rootHelp = await runCli(dir, process.env, ["--help"]);
     expect(rootHelp.status).toBe(0);
     expect(rootHelp.stdout).toContain("prepare");
+    expect(rootHelp.stdout).toContain("clean");
   }, 15_000);
 
   it("exits 1 with plain help on stderr and no internal error line when run without a subcommand", async () => {
@@ -367,7 +525,8 @@ describe("cli --json contract end to end", () => {
 
     const doctor = await runCli(dir, env, ["doctor", "--json"]);
     expect(doctor.status).toBe(0);
-    expect(oneJson(doctor.stdout).ok).toBe(true);
+    const doctorData = oneJson(doctor.stdout).data as { checks: Array<{ name: string }> };
+    expect(doctorData.checks.every((check) => check.name !== "config")).toBe(true);
 
     const list = await runCli(dir, env, ["list", "--json"]);
     expect(list.status).toBe(1);
@@ -382,8 +541,8 @@ describe("cli --json contract end to end", () => {
       join(dir, "playground.config.mjs"),
       `export default { runtime: { containerCommand: ["docker"], stateDir: "state" }, targets: { baseline: {} } };\n`,
     );
-    mkdirSync(join(dir, "state", "abc123"), { recursive: true });
-    writeFileSync(join(dir, "state", "abc123", "state.json"), "{ broken json", "utf8");
+    mkdirSync(join(dir, "state", "workers", "abc123"), { recursive: true });
+    writeFileSync(join(dir, "state", "workers", "abc123", "state.json"), "{ broken json", "utf8");
 
     const list = await runCli(dir, process.env, ["list", "--json"]);
     expect(list.status).toBe(1);
@@ -392,7 +551,7 @@ describe("cli --json contract end to end", () => {
     expect((parsed.error as { code: string }).code).toBe("CONFIG");
   }, 15_000);
 
-  it("stop --all stops remaining workers even when one state file is corrupt and reports CONFIG", async () => {
+  it("stop --all stops remaining workers even when one state file is corrupt and reports CONFIG with data", async () => {
     const dir = tempDir();
     const bin = writeFakeBinaries(dir);
     const env = { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` };
@@ -400,31 +559,134 @@ describe("cli --json contract end to end", () => {
       join(dir, "playground.config.mjs"),
       `export default { runtime: { containerCommand: ["docker"], stateDir: "state" }, targets: { baseline: {} } };\n`,
     );
-    for (const key of ["aaaa11112222", "bbbb33334444"]) {
-      mkdirSync(join(dir, "state", key), { recursive: true });
-    }
-    writeFileSync(join(dir, "state", "aaaa11112222", "state.json"), "{ broken json", "utf8");
-    writeFileSync(
-      join(dir, "state", "bbbb33334444", "state.json"),
-      JSON.stringify({
-        version: 1,
-        key: "bbbb33334444",
-        target: "baseline",
-        scenario: null,
-        status: "preparing",
-        containerName: "dsh-playground-bbbb33334444",
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      }),
-      "utf8",
-    );
+    const configFile = join(dir, "playground.config.mjs");
+    const stateDir = join(dir, "state");
+    mkdirSync(join(stateDir, "workers", "aaaa-corrupt"), { recursive: true });
+    writeFileSync(join(stateDir, "workers", "aaaa-corrupt", "state.json"), "{ broken json", "utf8");
+    const goodDir = writeWorkerState(stateDir, "bbbb-good", "preparing", configFile);
 
     const res = await runCli(dir, env, ["stop", "--all", "--json"]);
     expect(res.status).toBe(1);
-    expect((oneJson(res.stdout).error as { code: string }).code).toBe("CONFIG");
-    const other = JSON.parse(
-      readFileSync(join(dir, "state", "bbbb33334444", "state.json"), "utf8"),
-    );
+    const parsed = oneJson(res.stdout);
+    expect((parsed.error as { code: string }).code).toBe("CONFIG");
+    const stopped = (parsed.data as { stopped: Array<{ slug: string; status: string }> }).stopped;
+    expect(stopped.map((state) => state.slug)).toEqual(["bbbb-good"]);
+    expect(stopped[0]?.status).toBe("stopped");
+    const other = JSON.parse(readFileSync(join(goodDir, "state.json"), "utf8")) as {
+      status: string;
+    };
     expect(other.status).toBe("stopped");
   }, 15_000);
+
+  it("cleans stopped and archived workers and requires exactly one clean flag", async () => {
+    const dir = tempDir();
+    writeFileSync(
+      join(dir, "playground.config.mjs"),
+      `export default { runtime: { containerCommand: ["docker"], stateDir: "state" }, targets: { baseline: {} } };\n`,
+    );
+    const configFile = join(dir, "playground.config.mjs");
+    const stateDir = join(dir, "state");
+    const running = writeWorkerState(stateDir, "live", "running", configFile);
+    const preparing = writeWorkerState(stateDir, "prep", "preparing", configFile);
+    const stopped = writeWorkerState(stateDir, "old", "stopped", configFile);
+    const failed = writeWorkerState(stateDir, "broken", "failed", configFile);
+    mkdirSync(join(stateDir, ".locks"), { recursive: true });
+    for (const slug of ["live", "prep", "old", "broken"]) {
+      writeFileSync(join(stateDir, ".locks", `${slug}.lock`), "", "utf8");
+    }
+    mkdirSync(join(stateDir, "archive", "baseline", "2026-12-30T09-30-00-123Z"), {
+      recursive: true,
+    });
+
+    for (const args of [
+      ["clean", "--json"],
+      ["clean", "--archived", "--stopped", "--json"],
+    ]) {
+      const result = await runCli(dir, process.env, args);
+      expect(result.status).toBe(1);
+      expect((oneJson(result.stdout).error as { code: string }).code).toBe("USAGE");
+    }
+
+    const cleanStopped = await runCli(dir, process.env, ["clean", "--stopped", "--json"]);
+    expect(cleanStopped.status).toBe(0);
+    const cleanStoppedJson = oneJson(cleanStopped.stdout);
+    expect(cleanStoppedJson.ok).toBe(true);
+    expect(cleanStoppedJson.command).toBe("clean");
+    expect((cleanStoppedJson.data as { removed: string[] }).removed).toEqual([failed, stopped]);
+    expect(existsSync(running)).toBe(true);
+    expect(existsSync(preparing)).toBe(true);
+    expect(existsSync(stopped)).toBe(false);
+    expect(existsSync(failed)).toBe(false);
+    expect(existsSync(join(stateDir, ".locks", "old.lock"))).toBe(true);
+    expect(existsSync(join(stateDir, "archive", "baseline"))).toBe(true);
+
+    const cleanArchivedText = await runCli(dir, process.env, ["clean", "--archived"]);
+    expect(cleanArchivedText.status).toBe(0);
+    expect(cleanArchivedText.stdout).toBe(`removed ${join(stateDir, "archive", "baseline")}\n`);
+    expect(existsSync(join(stateDir, "archive", "baseline"))).toBe(false);
+    expect(existsSync(running)).toBe(true);
+  }, 20_000);
+
+  it("fails doctor with CONFIG exit 1 when only the config check fails and ENVIRONMENT exit 2 otherwise", async () => {
+    const dir = tempDir();
+    const bin = writeFakeBinaries(dir);
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` };
+    const emptyBin = join(dir, "empty-bin");
+    mkdirSync(emptyBin, { recursive: true });
+    const envBroken = { ...process.env, PATH: emptyBin };
+    writeFileSync(
+      join(dir, "playground.config.mjs"),
+      `export default {
+  runtime: { containerCommand: ["docker"], stateDir: "state" },
+  targets: {
+    baseline: { profile: { packages: ["./missing.tgz"] } },
+    missingEnv: { env: { TOKEN: "\${THIS_VAR_IS_NOT_SET_ANYWHERE_98765}" } },
+  },
+};\n`,
+    );
+
+    const broken = await runCli(dir, env, ["doctor", "--json"]);
+    expect(broken.status).toBe(1);
+    const brokenJson = oneJson(broken.stdout);
+    expect(brokenJson.ok).toBe(false);
+    expect((brokenJson.error as { code: string }).code).toBe("CONFIG");
+    const checks = (
+      brokenJson.data as { checks: Array<{ name: string; ok: boolean; detail: string }> }
+    ).checks;
+    const configCheck = checks.find((check) => check.name === "config");
+    expect(configCheck?.ok).toBe(false);
+    expect(checks.filter((check) => !check.ok).map((check) => check.name)).toEqual(["config"]);
+
+    const environment = await runCli(dir, envBroken, ["doctor", "--json"]);
+    expect(environment.status).toBe(2);
+    const environmentJson = oneJson(environment.stdout);
+    expect((environmentJson.error as { code: string }).code).toBe("ENVIRONMENT");
+    expect(
+      (environmentJson.data as { checks: Array<{ name: string; ok: boolean }> }).checks.some(
+        (check) => check.name === "config" && !check.ok,
+      ),
+    ).toBe(true);
+  }, 30_000);
+
+  it("passes the config doctor check when every seed reference resolves", async () => {
+    const dir = tempDir();
+    const bin = writeFakeBinaries(dir);
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` };
+    writeFileSync(join(dir, "plugin.tgz"), "fake tarball");
+    writeFileSync(
+      join(dir, "playground.config.mjs"),
+      `export default {
+  runtime: { containerCommand: ["docker"], stateDir: "state", publicHost: "192.168.9.100" },
+  targets: { baseline: { profile: { packages: ["./plugin.tgz"] } } },
+};\n`,
+    );
+
+    const doctor = await runCli(dir, env, ["doctor", "--json"]);
+    expect(doctor.status).toBe(0);
+    const parsed = oneJson(doctor.stdout);
+    expect(parsed.ok).toBe(true);
+    const checks = (parsed.data as { checks: Array<{ name: string; ok: boolean; detail: string }> })
+      .checks;
+    expect(checks.find((check) => check.name === "config")?.detail).toBe("ok");
+  }, 30_000);
 });

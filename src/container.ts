@@ -40,8 +40,12 @@ export interface ContainerSpec {
   mounts: ContainerMount[];
   env: Record<string, string>;
   networkMode: NetworkMode;
+  /** Host address the bridge publishes to; a non-loopback publicHost binds only that interface. */
+  publishHost: string;
   hostPort: number;
   containerPort: number;
+  /** Extra arguments after the image name, handed to `dsh web` by the entrypoint's `"$@"`. */
+  webArgs?: string[];
 }
 
 /** The built-in host directories of one worker, always mounted at CONTAINER_LAYOUT paths. */
@@ -56,12 +60,18 @@ interface ContainerPaths {
 }
 
 interface ContainerSpecInput {
-  /** Worker key; the container name is derived from it so leftovers stay identifiable. */
-  key: string;
+  /** Worker slug; the container name is derived from it so leftovers stay identifiable. */
+  slug: string;
   image: string;
   paths: ContainerPaths;
   networkMode: NetworkMode;
   hostPort: number;
+  /** Host address to publish to in bridge mode; defaults to the loopback interface. */
+  publishHost?: string;
+  /** Address `dsh web` binds inside the container in host mode; loopback by default. */
+  bindHost?: string;
+  /** Arguments passed after the image name, e.g. `--public-url` and `--trusted-host`. */
+  webArgs?: string[];
   /** Extra read-only mounts, e.g. a native resource tree seeded by `mounts`. */
   extraMounts?: ContainerMount[];
   /** Extra environment variables; core variables always win over these. */
@@ -69,8 +79,13 @@ interface ContainerSpecInput {
 }
 
 /** The container name of a worker. One derivation, used by the spec and by the worker state. */
-export function containerName(key: string): string {
-  return `dsh-playground-${key}`;
+export function containerName(slug: string): string {
+  return `dsh-playground-${slug}`;
+}
+
+/** Whether a host string names the local loopback interface. */
+export function isLoopbackHost(host: string): boolean {
+  return host === "localhost" || host === "::1" || /^127(?:\.\d{1,3}){3}$/.test(host);
 }
 
 function containerUser(): string | null {
@@ -106,7 +121,10 @@ export function containerSpec(input: ContainerSpecInput): ContainerSpec {
     XDG_RUNTIME_DIR: CONTAINER_LAYOUT.runtime,
     TMPDIR: CONTAINER_LAYOUT.tmp,
     DSH_PORT: String(containerPort),
-    ...(networkMode === "host" ? { DSH_HOST: "127.0.0.1" } : {}),
+    // Bridge containers keep the entrypoint default so they listen on eth0, which the
+    // published host port forwards to. Host networking binds the requested address, or
+    // loopback so the default public URL stays reachable.
+    ...(networkMode === "host" ? { DSH_HOST: input.bindHost ?? "127.0.0.1" } : {}),
   };
   const coreEnvNames = new Set([
     "DSH_HOME",
@@ -120,7 +138,7 @@ export function containerSpec(input: ContainerSpecInput): ContainerSpec {
     Object.entries(input.extraEnv ?? {}).filter(([key]) => !coreEnvNames.has(key)),
   );
   return {
-    name: containerName(input.key),
+    name: containerName(input.slug),
     image,
     // Docker Desktop maps bind-mount ownership itself; Linux uses the host uid/gid.
     user: containerUser(),
@@ -131,8 +149,10 @@ export function containerSpec(input: ContainerSpecInput): ContainerSpec {
       ...coreEnv,
     },
     networkMode,
+    publishHost: input.publishHost ?? "127.0.0.1",
     hostPort,
     containerPort,
+    webArgs: input.webArgs ?? [],
   };
 }
 
@@ -159,7 +179,10 @@ export function dockerRunArgs(spec: ContainerSpec): string[] {
     args.push("-v", `${mount.source}:${mount.target}:${mount.readonly ? "ro" : "rw"}`);
   }
   if (spec.networkMode === "bridge") {
-    args.push("--publish", `127.0.0.1:${String(spec.hostPort)}:${String(spec.containerPort)}`);
+    args.push(
+      "--publish",
+      `${spec.publishHost}:${String(spec.hostPort)}:${String(spec.containerPort)}`,
+    );
   }
   if (spec.networkMode === "host") args.push("--network", "host");
   else args.push("--add-host", "host.docker.internal:host-gateway");
@@ -167,6 +190,7 @@ export function dockerRunArgs(spec: ContainerSpec): string[] {
     args.push("--env", `${key}=${value}`);
   }
   args.push(spec.image);
+  args.push(...(spec.webArgs ?? []));
   return args;
 }
 

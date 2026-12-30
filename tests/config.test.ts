@@ -4,7 +4,12 @@ import { join, resolve } from "node:path";
 
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { defineConfig, loadPlaygroundConfig, parsePlaygroundConfig } from "../src/config.ts";
+import {
+  SCRIPT_EXTENSIONS,
+  defineConfig,
+  loadPlaygroundConfig,
+  parsePlaygroundConfig,
+} from "../src/config.ts";
 import { ConfigError } from "../src/errors.ts";
 
 const tempDirs: string[] = [];
@@ -37,6 +42,7 @@ describe("parsePlaygroundConfig", () => {
 
     expect(config.runtime.containerCommand).toEqual(["docker"]);
     expect(config.runtime.networkMode).toBe("bridge");
+    expect(config.runtime.publicHost).toBe("127.0.0.1");
     expect(config.runtime.stateDir).toBe("/repo/config/.dsh-playground");
     expect(config.scenarios).toEqual([]);
     expect(config.configFile).toBe("/repo/config/playground.config.ts");
@@ -78,6 +84,64 @@ describe("parsePlaygroundConfig", () => {
       withPlugin: { profile: { packages: ["./dist/plugin.tgz"], patch } },
     });
     expect(config.scenarios).toEqual(["scenarios/*.ts"]);
+  });
+
+  it("accepts a custom publicHost IPv4 address and rejects anything that is not a bare host", () => {
+    const config = parsePlaygroundConfig(
+      {
+        runtime: { containerCommand: ["docker"], publicHost: "192.168.9.100" },
+        targets: {},
+      },
+      "/repo/playground.config.ts",
+    );
+    expect(config.runtime.publicHost).toBe("192.168.9.100");
+    expect(
+      parsePlaygroundConfig(
+        { runtime: { containerCommand: ["docker"], publicHost: "devbox.local" }, targets: {} },
+        "/repo/playground.config.ts",
+      ).runtime.publicHost,
+    ).toBe("devbox.local");
+
+    for (const publicHost of [
+      "",
+      "http://192.168.9.100",
+      "192.168.9.100:8080",
+      "192.168.9.100/",
+      "192.168.9.100?x",
+      "192.168.9.100#x",
+      "user@192.168.9.100",
+      "192.168.9.100 ",
+      "::1",
+      "[::1]",
+    ]) {
+      const error = thrownBy(() =>
+        parsePlaygroundConfig(
+          { runtime: { containerCommand: ["docker"], publicHost }, targets: {} },
+          "/repo/playground.config.ts",
+        ),
+      );
+      expect(error).toBeInstanceOf(ConfigError);
+      expect(error.message).toContain("publicHost");
+    }
+  });
+
+  it("exports the script module extensions it loads", () => {
+    expect([...SCRIPT_EXTENSIONS]).toEqual([".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"]);
+  });
+
+  it("rejects an extends key now that config extends is disabled", () => {
+    const error = thrownBy(() =>
+      parsePlaygroundConfig(
+        {
+          runtime: { containerCommand: ["docker"] },
+          targets: {},
+          extends: "./base.config.ts",
+        },
+        "/repo/playground.config.ts",
+      ),
+    );
+    expect(error).toBeInstanceOf(ConfigError);
+    expect(error.message).toContain("extends");
   });
 
   it("requires runtime.containerCommand with no default", () => {
@@ -262,6 +326,73 @@ describe("parsePlaygroundConfig", () => {
 });
 
 describe("loadPlaygroundConfig", () => {
+  it("loads a TypeScript config that branches on process.env", async () => {
+    const dir = makeTempDir();
+    writeFileSync(
+      join(dir, "playground.config.ts"),
+      `export default {
+        runtime: { containerCommand: ["docker"], publicHost: "192.168.9.100" },
+        targets: { baseline: {} },
+        ...(process.env.PLAYGROUND_TEST_OPTIONAL ? { scenarios: ["scenarios/*.ts"] } : {}),
+      };\n`,
+    );
+    process.env.PLAYGROUND_TEST_OPTIONAL = "1";
+    try {
+      const config = await loadPlaygroundConfig({ cwd: dir });
+      expect(config.configFile).toBe(resolve(dir, "playground.config.ts"));
+      expect(config.runtime.publicHost).toBe("192.168.9.100");
+      expect(config.scenarios).toEqual(["scenarios/*.ts"]);
+    } finally {
+      delete process.env.PLAYGROUND_TEST_OPTIONAL;
+    }
+  });
+
+  it("rejects static YAML and JSON config files discovered in cwd", async () => {
+    const yamlDir = makeTempDir();
+    writeFileSync(
+      join(yamlDir, "playground.config.yaml"),
+      "runtime:\n  containerCommand: [docker]\ntargets: {}\n",
+    );
+    await expect(loadPlaygroundConfig({ cwd: yamlDir })).rejects.toThrow(/script module/);
+    await expect(loadPlaygroundConfig({ cwd: yamlDir })).rejects.toBeInstanceOf(ConfigError);
+
+    const jsonDir = makeTempDir();
+    writeFileSync(
+      join(jsonDir, "playground.config.json"),
+      JSON.stringify({ runtime: { containerCommand: ["docker"] }, targets: {} }),
+    );
+    await expect(loadPlaygroundConfig({ cwd: jsonDir })).rejects.toThrow(/script module/);
+  });
+
+  it("rejects an explicit non-script config file even when the file is valid", async () => {
+    const dir = makeTempDir();
+    writeFileSync(
+      join(dir, "custom.json"),
+      JSON.stringify({ runtime: { containerCommand: ["docker"] }, targets: {} }),
+    );
+
+    const error = await loadPlaygroundConfig({ cwd: dir, configFile: "custom.json" }).catch(
+      (caught: unknown) => caught,
+    );
+
+    expect(error).toBeInstanceOf(ConfigError);
+    expect((error as ConfigError).code).toBe("CONFIG");
+    expect((error as ConfigError).message).toContain("script module");
+  });
+
+  it("rejects an extends field in a script config file", async () => {
+    const dir = makeTempDir();
+    writeFileSync(
+      join(dir, "playground.config.mjs"),
+      `export default { extends: "./base.config.mjs", runtime: { containerCommand: ["docker"] }, targets: {} };\n`,
+    );
+
+    const error = await loadPlaygroundConfig({ cwd: dir }).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ConfigError);
+    expect((error as ConfigError).message).toContain("extends");
+  });
+
   it("loads playground.config.mjs from cwd and returns absolute config paths", async () => {
     const dir = makeTempDir();
     writeFileSync(

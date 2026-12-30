@@ -14,13 +14,16 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
+import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
+import { parse as parseYaml } from "yaml";
 
 import { parsePlaygroundConfig } from "../src/config.ts";
-import { ConfigError } from "../src/errors.ts";
+import { ConfigError, UsageError } from "../src/errors.ts";
 import {
   archiveWorkerDir,
+  cleanWorkers,
   extractStartupWarnings,
   findDshUrl,
   normalizeDshUrl,
@@ -31,7 +34,13 @@ import {
 } from "../src/prepare.ts";
 import { parseScenario } from "../src/scenario.ts";
 import { mergeSeeds } from "../src/seed.ts";
-import { readWorkerState, startWorker, workerPaths } from "../src/worker.ts";
+import {
+  acquireLock,
+  markRunning,
+  readWorkerState,
+  startWorker,
+  workerPaths,
+} from "../src/worker.ts";
 
 const tempDirs: string[] = [];
 
@@ -159,7 +168,11 @@ describe("seedWorkspace", () => {
       join(dir, "scenario.ts"),
     );
     const paths = workerPaths(config.runtime.stateDir, "abc123");
-    startWorker(paths, { target: "baseline", scenarioId: "s1" });
+    startWorker(paths, {
+      target: "baseline",
+      scenarioId: "s1",
+      configFile: config.configFile,
+    });
 
     seedWorkspace(config, mergeSeeds(config.targets.baseline, scenario), paths);
 
@@ -228,7 +241,11 @@ describe("seedWorkspace", () => {
       join(dir, "playground.config.ts"),
     );
     const paths = workerPaths(config.runtime.stateDir, "abc123");
-    startWorker(paths, { target: "baseline", scenarioId: null });
+    startWorker(paths, {
+      target: "baseline",
+      scenarioId: null,
+      configFile: config.configFile,
+    });
 
     seedWorkspace(config, mergeSeeds(config.targets.baseline), paths);
 
@@ -253,7 +270,11 @@ describe("seedWorkspace", () => {
       join(dir, "playground.config.ts"),
     );
     const paths = workerPaths(config.runtime.stateDir, "abc123");
-    startWorker(paths, { target: "baseline", scenarioId: null });
+    startWorker(paths, {
+      target: "baseline",
+      scenarioId: null,
+      configFile: config.configFile,
+    });
 
     seedWorkspace(config, mergeSeeds(config.targets.baseline), paths);
 
@@ -322,13 +343,14 @@ describe("profile setup and patch layers", () => {
       });
       const setupLog = readFileSync(logFile, "utf8");
       expect(setupLog).toContain('"plugin","--profile","web","install"');
-      const homePatch = JSON.parse(readFileSync(join(paths.dshHome, "cordis.patch.yml"), "utf8"));
-      expect(homePatch.map((row: { id: string }) => row.id)).toEqual(["hmr", "client-hmr"]);
+      const homePatchText = readFileSync(join(paths.dshHome, "cordis.patch.yml"), "utf8");
+      expect(homePatchText.trimStart().startsWith("- id:")).toBe(true);
+      const homePatch = parseYaml(homePatchText) as Array<{ id: string }>;
+      expect(homePatch.map((row) => row.id)).toEqual(["hmr", "client-hmr"]);
 
-      const profilePatch = JSON.parse(
-        readFileSync(join(paths.profileHome, "cordis.patch.yml"), "utf8"),
-      );
-      expect(profilePatch).toEqual([
+      const profilePatchText = readFileSync(join(paths.profileHome, "cordis.patch.yml"), "utf8");
+      expect(profilePatchText.trimStart().startsWith("- id:")).toBe(true);
+      expect(parseYaml(profilePatchText)).toEqual([
         { id: "workspace-controller", config: { documentsDirectory: "/custom" } },
         { id: "agent-default-model", config: { model: "x" } },
       ]);
@@ -377,12 +399,12 @@ describe("profile setup and patch layers", () => {
         hostPort: port,
         timeoutMs: 3000,
       });
-      const homePatch = JSON.parse(readFileSync(join(paths.dshHome, "cordis.patch.yml"), "utf8"));
-      expect(homePatch.map((row: { id: string }) => row.id)).toEqual([
-        "hmr",
-        "client-hmr",
-        "workspace-controller",
-      ]);
+      const homePatch = parseYaml(
+        readFileSync(join(paths.dshHome, "cordis.patch.yml"), "utf8"),
+      ) as Array<{
+        id: string;
+      }>;
+      expect(homePatch.map((row) => row.id)).toEqual(["hmr", "client-hmr", "workspace-controller"]);
     } finally {
       if (previous === undefined) delete process.env.DSH_BIN;
       else process.env.DSH_BIN = previous;
@@ -395,14 +417,28 @@ describe("archiveWorkerDir", () => {
   it("moves the old worker directory under archive and keeps its evidence", () => {
     const stateDir = tempDir();
     const paths = workerPaths(stateDir, "abc123");
-    startWorker(paths, { target: "baseline", scenarioId: null });
+    startWorker(paths, {
+      target: "baseline",
+      scenarioId: null,
+      configFile: join(stateDir, "playground.config.ts"),
+    });
+    markRunning(paths, "http://127.0.0.1:45123");
     writeFileSync(join(paths.home, "evidence.txt"), "old evidence");
 
     const archived = archiveWorkerDir(stateDir, "abc123", paths);
 
     expect(archived).not.toBeNull();
-    expect(archived).toContain(join(stateDir, "archive"));
+    expect(archived?.startsWith(join(stateDir, "archive", "abc123") + "/")).toBe(true);
+    expect(archived?.split("/").at(-1)).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z/);
     expect(readFileSync(join(archived ?? "", "home", "evidence.txt"), "utf8")).toBe("old evidence");
+    const archivedState = JSON.parse(readFileSync(join(archived ?? "", "state.json"), "utf8")) as {
+      status: string;
+      archivedAt?: string;
+      url?: string;
+    };
+    expect(archivedState.status).toBe("stopped");
+    expect(archivedState.archivedAt).toBeDefined();
+    expect(archivedState.url).toBe("http://127.0.0.1:45123");
     expect(existsSync(paths.root)).toBe(false);
     expect(readWorkerState(paths)).toBeNull();
   });
@@ -415,7 +451,11 @@ describe("archiveWorkerDir", () => {
   it("archives a tree containing read-only assets intact", () => {
     const stateDir = tempDir();
     const paths = workerPaths(stateDir, "abc123");
-    startWorker(paths, { target: "baseline", scenarioId: null });
+    startWorker(paths, {
+      target: "baseline",
+      scenarioId: null,
+      configFile: join(stateDir, "playground.config.ts"),
+    });
     writeFileSync(join(paths.workspace, "locked.txt"), "readonly evidence");
     chmodSync(join(paths.workspace, "locked.txt"), 0o444);
     chmodSync(paths.workspace, 0o555);
@@ -444,6 +484,15 @@ describe("dsh URL helpers", () => {
   it("maps the URL to the loopback host port", () => {
     expect(normalizeDshUrl("http://10.0.0.5:8080/?token=abc", 45123)).toBe(
       "http://127.0.0.1:45123/?token=abc",
+    );
+  });
+
+  it("keeps a non-loopback public host and rewrites only the port", () => {
+    expect(normalizeDshUrl("http://10.0.0.5:8080/?token=abc", 45123, "192.168.9.100")).toBe(
+      "http://192.168.9.100:45123/?token=abc",
+    );
+    expect(normalizeDshUrl("http://192.168.9.100:45123/?token=abc", 45123, "192.168.9.100")).toBe(
+      "http://192.168.9.100:45123/?token=abc",
     );
   });
 
@@ -596,9 +645,11 @@ describe("prepareWorker with a fake container command", () => {
       expect(existsSync(join(reset.paths.home, "sessions.json"))).toBe(false);
       expect(reset.state.status).toBe("running");
 
-      const stopped = await stopWorker(config, reset.state.key);
+      const stopped = await stopWorker(config, reset.state.target, reset.state.scenario);
       expect(stopped.status).toBe("stopped");
-      expect((await stopWorker(config, reset.state.key)).status).toBe("stopped");
+      expect((await stopWorker(config, reset.state.target, reset.state.scenario)).status).toBe(
+        "stopped",
+      );
     } finally {
       process.env.PATH = previousPath;
       if (previousDshBin === undefined) delete process.env.DSH_BIN;
@@ -817,3 +868,357 @@ process.exit(0);
     }
   });
 });
+
+function localNonLoopbackIpv4(): string | undefined {
+  for (const addresses of Object.values(networkInterfaces())) {
+    for (const address of addresses ?? []) {
+      if (address.family === "IPv4" && !address.internal) return address.address;
+    }
+  }
+  return undefined;
+}
+
+/** A fake container CLI that records every argv and reports a fixed dsh web URL. */
+function writeRecordingDocker(dir: string, logFile: string, fakeDsh: string): string {
+  const script = `#!/usr/bin/env node
+const fs = require("node:fs");
+const { execFileSync } = require("node:child_process");
+const args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify(args) + "\\n");
+if (args[0] === "--version") { console.log("Docker 99"); process.exit(0); }
+if (args[0] === "image") process.exit(0);
+if (args[0] === "run") {
+  const ep = args[args.indexOf("--entrypoint") + 1];
+  if (ep === "dsh" || ep === "pnpm") { console.log(ep === "dsh" ? "0.4.0" : "12.0.0"); process.exit(0); }
+  if (ep === "sh") {
+    const shArgs = args.slice(args.indexOf("-c") + 1);
+    const replaced = shArgs.map((s) => s.replaceAll("dsh plugin", ${JSON.stringify(fakeDsh)} + " plugin"));
+    let dshHome = "";
+    for (let i = 0; i < args.length; i++) {
+      if (args[i] === "-v" && args[i + 1].endsWith(":/dsh/dsh-home:rw")) dshHome = args[i + 1].split(":")[0];
+    }
+    execFileSync("sh", ["-c", replaced[0]], { env: { ...process.env, DSH_HOME: dshHome }, stdio: "pipe" });
+    process.exit(0);
+  }
+  process.exit(0);
+}
+if (args[0] === "logs") { console.log("dsh web: http://10.0.0.5:8080/?token=abc"); process.exit(0); }
+if (args[0] === "inspect") { console.log("true"); process.exit(0); }
+process.exit(0);
+`;
+  return writeExecutable(join(dir, "fake-docker-record"), script);
+}
+
+function readArgv(logFile: string): string[][] {
+  return readFileSync(logFile, "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line) as string[]);
+}
+
+function startHttpServer(host: string): Promise<{ port: number; close: () => Promise<void> }> {
+  const server = createServer((_request, response) => {
+    response.statusCode = 200;
+    response.end("ok");
+  });
+  return new Promise((resolvePromise) => {
+    server.listen(0, host, () => {
+      const address = server.address();
+      const port = typeof address === "object" && address !== null ? address.port : 0;
+      resolvePromise({
+        port,
+        close: () => new Promise<void>((r) => server.close(() => r())),
+      });
+    });
+  });
+}
+
+describe("runtime.publicHost", () => {
+  it("keeps the loopback publish and passes no web arguments for the default host", async () => {
+    const dir = tempDir();
+    const argvFile = join(dir, "docker-argv.log");
+    const fakeDsh = writeFakeDsh(dir, join(dir, "dsh-calls.log"));
+    const fakeDocker = writeRecordingDocker(dir, argvFile, fakeDsh);
+    const config = parsePlaygroundConfig(
+      {
+        runtime: { containerCommand: [fakeDocker], stateDir: "state" },
+        targets: { baseline: {} },
+      },
+      join(dir, "playground.config.ts"),
+    );
+    const server = await startHttpServer("127.0.0.1");
+    const prevDsh = process.env.DSH_BIN;
+    process.env.DSH_BIN = fakeDsh;
+    try {
+      const result = await prepareWorker({
+        config,
+        target: "baseline",
+        hostPort: server.port,
+        timeoutMs: 5000,
+      });
+      expect(result.url).toBe(`http://127.0.0.1:${server.port}/?token=abc`);
+      const all = readArgv(argvFile);
+      const webArgv = all.find((args) => args[0] === "run" && args.includes("--detach"));
+      expect(webArgv?.[webArgv.indexOf("--publish") + 1]).toBe(`127.0.0.1:${server.port}:8080`);
+      expect(webArgv?.join(" ")).not.toContain("--public-url");
+      expect(webArgv?.join(" ")).not.toContain("--trusted-host");
+      const setupArgv = all.find((args) => args.includes("sh") && args.includes("-c"));
+      expect(setupArgv?.join(" ")).not.toContain("--publish");
+      expect(setupArgv?.join(" ")).not.toContain("--public-url");
+    } finally {
+      if (prevDsh === undefined) delete process.env.DSH_BIN;
+      else process.env.DSH_BIN = prevDsh;
+      await server.close();
+    }
+  }, 20_000);
+
+  it("publishes a non-loopback host, appends web args and reports that host in the URL", async () => {
+    const publicHost = localNonLoopbackIpv4();
+    if (publicHost === undefined) return;
+    const dir = tempDir();
+    const argvFile = join(dir, "docker-argv.log");
+    const fakeDsh = writeFakeDsh(dir, join(dir, "dsh-calls.log"));
+    const fakeDocker = writeRecordingDocker(dir, argvFile, fakeDsh);
+    const config = parsePlaygroundConfig(
+      {
+        runtime: { containerCommand: [fakeDocker], stateDir: "state", publicHost },
+        targets: { baseline: {} },
+      },
+      join(dir, "playground.config.ts"),
+    );
+    const server = await startHttpServer("0.0.0.0");
+    const prevDsh = process.env.DSH_BIN;
+    process.env.DSH_BIN = fakeDsh;
+    try {
+      const result = await prepareWorker({
+        config,
+        target: "baseline",
+        hostPort: server.port,
+        timeoutMs: 5000,
+      });
+      expect(result.url).toBe(`http://${publicHost}:${server.port}/?token=abc`);
+      const all = readArgv(argvFile);
+      const webArgv = all.find((args) => args[0] === "run" && args.includes("--detach"));
+      expect(webArgv?.[webArgv.indexOf("--publish") + 1]).toBe(`${publicHost}:${server.port}:8080`);
+      const args = webArgv ?? [];
+      const imageName = args.find((arg) => arg.startsWith("dsh-web-profile-playground:")) ?? "";
+      expect(imageName).not.toBe("");
+      expect(args.slice(args.indexOf(imageName) + 1)).toEqual([
+        "--public-url",
+        `http://${publicHost}:${server.port}/`,
+        "--trusted-host",
+        publicHost,
+      ]);
+      expect(webArgv?.join(" ")).not.toContain("DSH_HOST=");
+      const setupArgv = all.find((args) => args.includes("sh") && args.includes("-c"));
+      expect(setupArgv?.join(" ")).not.toContain("--publish");
+      expect(setupArgv?.join(" ")).not.toContain("--public-url");
+      expect(setupArgv?.join(" ")).not.toContain("--trusted-host");
+    } finally {
+      if (prevDsh === undefined) delete process.env.DSH_BIN;
+      else process.env.DSH_BIN = prevDsh;
+      await server.close();
+    }
+  }, 20_000);
+});
+
+describe("prepareWorker worker identity", () => {
+  it("refuses to overwrite a slug owned by another config file", async () => {
+    const dir = tempDir();
+    const fakeDocker = writeFakeDocker(dir);
+    const fakeDsh = writeFakeDsh(dir, join(dir, "dsh-calls.log"));
+    const raw = {
+      runtime: { containerCommand: [fakeDocker], stateDir: "state" },
+      targets: { baseline: {} },
+    };
+    const configA = parsePlaygroundConfig(raw, join(dir, "a.config.ts"));
+    const configB = parsePlaygroundConfig(raw, join(dir, "b.config.ts"));
+    const server = await startHttpServer("127.0.0.1");
+    const prevDsh = process.env.DSH_BIN;
+    process.env.DSH_BIN = fakeDsh;
+    try {
+      const made = await prepareWorker({
+        config: configA,
+        target: "baseline",
+        hostPort: server.port,
+        timeoutMs: 5000,
+      });
+      expect(made.state.slug).toBe("baseline");
+      expect(made.state.configFile).toBe(join(dir, "a.config.ts"));
+
+      const error = await prepareWorker({
+        config: configB,
+        target: "baseline",
+        hostPort: server.port,
+        timeoutMs: 5000,
+      }).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(UsageError);
+      expect((error as UsageError).code).toBe("USAGE");
+      expect((error as UsageError).message).toContain(join(dir, "a.config.ts"));
+      expect((error as UsageError).message).toContain(join(dir, "b.config.ts"));
+      expect((error as UsageError).message).toContain("stateDir");
+      const kept = readWorkerState(made.paths);
+      expect(kept?.status).toBe("running");
+      expect(kept?.configFile).toBe(join(dir, "a.config.ts"));
+    } finally {
+      if (prevDsh === undefined) delete process.env.DSH_BIN;
+      else process.env.DSH_BIN = prevDsh;
+      await server.close();
+    }
+  }, 20_000);
+
+  it("archives a reset worker under archive/<slug>/<timestamp> with a stopped state", async () => {
+    const dir = tempDir();
+    const fakeDocker = writeFakeDocker(dir);
+    const fakeDsh = writeFakeDsh(dir, join(dir, "dsh-calls.log"));
+    const config = parsePlaygroundConfig(
+      {
+        runtime: { containerCommand: [fakeDocker], stateDir: "state" },
+        targets: { baseline: {} },
+      },
+      join(dir, "playground.config.ts"),
+    );
+    const server = await startHttpServer("127.0.0.1");
+    const prevDsh = process.env.DSH_BIN;
+    process.env.DSH_BIN = fakeDsh;
+    try {
+      const first = await prepareWorker({
+        config,
+        target: "baseline",
+        hostPort: server.port,
+        timeoutMs: 5000,
+      });
+      writeFileSync(join(first.paths.home, "sessions.json"), "old session");
+      const reset = await prepareWorker({
+        config,
+        target: "baseline",
+        hostPort: server.port,
+        timeoutMs: 5000,
+        reset: true,
+      });
+      expect(reset.archiveDir).toBeDefined();
+      const bucket = join(config.runtime.stateDir, "archive", "baseline");
+      expect(reset.archiveDir?.startsWith(`${bucket}/`)).toBe(true);
+      expect(readFileSync(join(reset.archiveDir ?? "", "home", "sessions.json"), "utf8")).toBe(
+        "old session",
+      );
+      const archivedState = JSON.parse(
+        readFileSync(join(reset.archiveDir ?? "", "state.json"), "utf8"),
+      ) as { status: string; archivedAt?: string; slug: string };
+      expect(archivedState.status).toBe("stopped");
+      expect(archivedState.archivedAt).toBeDefined();
+      expect(archivedState.slug).toBe("baseline");
+    } finally {
+      if (prevDsh === undefined) delete process.env.DSH_BIN;
+      else process.env.DSH_BIN = prevDsh;
+      await server.close();
+    }
+  }, 20_000);
+});
+
+describe("cleanWorkers", () => {
+  function writeWorker(
+    stateDir: string,
+    slug: string,
+    status: "preparing" | "running" | "stopped" | "failed",
+    configFile: string,
+  ): string {
+    const paths = workerPaths(stateDir, slug);
+    mkdirSync(paths.root, { recursive: true });
+    writeFileSync(
+      paths.stateFile,
+      `${JSON.stringify(
+        {
+          slug,
+          configFile,
+          target: slug,
+          scenario: null,
+          status,
+          containerName: `dsh-playground-${slug}`,
+          createdAt: "2026-12-30T09:00:00.000Z",
+          updatedAt: "2026-12-30T09:00:00.000Z",
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+    return paths.root;
+  }
+
+  function setup() {
+    const dir = tempDir();
+    const stateDir = join(dir, "state");
+    const configFile = join(dir, "playground.config.ts");
+    const config = parsePlaygroundConfig(
+      { runtime: { containerCommand: ["docker"], stateDir: "state" }, targets: { baseline: {} } },
+      configFile,
+    );
+    const running = writeWorker(stateDir, "running", "running", configFile);
+    const preparing = writeWorker(stateDir, "preparing", "preparing", configFile);
+    const stopped = writeWorker(stateDir, "old", "stopped", configFile);
+    const failed = writeWorker(stateDir, "broken", "failed", configFile);
+    const corrupt = workerPaths(stateDir, "corrupt");
+    mkdirSync(corrupt.root, { recursive: true });
+    writeFileSync(corrupt.stateFile, "{ broken json", "utf8");
+    mkdirSync(join(stateDir, "archive", "baseline", "2026-12-30T09-30-00-123Z"), {
+      recursive: true,
+    });
+    mkdirSync(join(stateDir, "archive", "old", "2026-12-30T09-30-00-123Z"), { recursive: true });
+    for (const slug of ["running", "preparing", "old", "broken", "corrupt"]) {
+      mkdirSync(join(stateDir, ".locks"), { recursive: true });
+      writeFileSync(join(stateDir, ".locks", `${slug}.lock`), "", "utf8");
+    }
+    return { stateDir, config, running, preparing, stopped, failed, corrupt: corrupt.root };
+  }
+
+  it("removes stopped and failed worker directories, keeps everything else and the lock files", () => {
+    const { stateDir, config, running, preparing, stopped, failed, corrupt } = setup();
+
+    const removed = cleanWorkers(config, { archived: false, stopped: true });
+
+    expect(removed).toEqual([failed, stopped].sort((a, b) => a.localeCompare(b)));
+    expect(existsSync(running)).toBe(true);
+    expect(existsSync(preparing)).toBe(true);
+    expect(existsSync(corrupt)).toBe(true);
+    expect(existsSync(stopped)).toBe(false);
+    expect(existsSync(failed)).toBe(false);
+    expect(existsSync(join(stateDir, "archive", "baseline"))).toBe(true);
+    for (const slug of ["running", "preparing", "old", "broken", "corrupt"]) {
+      expect(existsSync(join(stateDir, ".locks", `${slug}.lock`))).toBe(true);
+    }
+  });
+
+  it("removes every archive bucket and leaves worker directories alone", () => {
+    const { stateDir, config, running, stopped } = setup();
+
+    const removed = cleanWorkers(config, { archived: true, stopped: false });
+
+    expect(removed).toEqual(
+      [join(stateDir, "archive", "baseline"), join(stateDir, "archive", "old")].sort((a, b) =>
+        a.localeCompare(b),
+      ),
+    );
+    expect(listArchiveEntries(join(stateDir, "archive"))).toEqual([]);
+    expect(existsSync(running)).toBe(true);
+    expect(existsSync(stopped)).toBe(true);
+  });
+
+  it("refuses to remove a stopped worker whose lock is held and keeps its directory", () => {
+    const { config, stopped } = setup();
+    const paths = workerPaths(config.runtime.stateDir, "old");
+    const release = acquireLock(paths);
+    try {
+      expect(() => cleanWorkers(config, { archived: false, stopped: true })).toThrow(UsageError);
+      expect(existsSync(stopped)).toBe(true);
+    } finally {
+      release();
+    }
+  });
+});
+
+function listArchiveEntries(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir);
+}

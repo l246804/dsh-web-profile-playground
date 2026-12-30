@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   CONTAINER_LAYOUT,
   CONTAINER_PORT,
+  containerName,
   containerSpec,
   dockerRunArgs,
   runCommand,
@@ -17,9 +18,13 @@ const PATHS = {
 };
 
 describe("containerSpec", () => {
+  it("names the container after the worker slug", () => {
+    expect(containerName("baseline--s1")).toBe("dsh-playground-baseline--s1");
+  });
+
   it("mounts the fixed worker directories, all writable", () => {
     const spec = containerSpec({
-      key: "abc123",
+      slug: "abc123",
       image: "dsh-web-profile-playground:1",
       paths: PATHS,
       networkMode: "bridge",
@@ -37,7 +42,7 @@ describe("containerSpec", () => {
 
   it("never mounts the repository or the host home", () => {
     const spec = containerSpec({
-      key: "abc123",
+      slug: "abc123",
       image: "dsh-web-profile-playground:1",
       paths: PATHS,
       networkMode: "bridge",
@@ -65,7 +70,7 @@ describe("containerSpec", () => {
 
   it("sets the DSH environment for bridge mode", () => {
     const spec = containerSpec({
-      key: "abc123",
+      slug: "abc123",
       image: "dsh-web-profile-playground:1",
       paths: PATHS,
       networkMode: "bridge",
@@ -80,11 +85,13 @@ describe("containerSpec", () => {
       DSH_PORT: "8080",
     });
     expect(spec.env.DSH_HOST).toBeUndefined();
+    expect(spec.publishHost).toBe("127.0.0.1");
+    expect(spec.webArgs).toEqual([]);
   });
 
   it("binds the host port inside the container in host network mode", () => {
     const spec = containerSpec({
-      key: "abc123",
+      slug: "abc123",
       image: "dsh-web-profile-playground:1",
       paths: PATHS,
       networkMode: "host",
@@ -96,10 +103,45 @@ describe("containerSpec", () => {
     expect(spec.env.DSH_HOST).toBe("127.0.0.1");
   });
 
+  it("binds the requested host address in host network mode", () => {
+    const spec = containerSpec({
+      slug: "abc123",
+      image: "dsh-web-profile-playground:1",
+      paths: PATHS,
+      networkMode: "host",
+      hostPort: 45123,
+      bindHost: "192.168.9.100",
+    });
+
+    expect(spec.env.DSH_HOST).toBe("192.168.9.100");
+  });
+
+  it("never sets DSH_HOST in bridge mode, even for a non-loopback publish host", () => {
+    const spec = containerSpec({
+      slug: "abc123",
+      image: "dsh-web-profile-playground:1",
+      paths: PATHS,
+      networkMode: "bridge",
+      hostPort: 45123,
+      publishHost: "192.168.9.100",
+      bindHost: "192.168.9.100",
+      webArgs: ["--public-url", "http://192.168.9.100:45123/", "--trusted-host", "192.168.9.100"],
+    });
+
+    expect(spec.env.DSH_HOST).toBeUndefined();
+    expect(spec.publishHost).toBe("192.168.9.100");
+    expect(spec.webArgs).toEqual([
+      "--public-url",
+      "http://192.168.9.100:45123/",
+      "--trusted-host",
+      "192.168.9.100",
+    ]);
+  });
+
   it("appends extra mounts after the fixed mounts", () => {
     const extra = { source: "/state/native", target: "/dsh/native", readonly: true };
     const spec = containerSpec({
-      key: "abc123",
+      slug: "abc123",
       image: "dsh-web-profile-playground:1",
       paths: PATHS,
       networkMode: "bridge",
@@ -113,7 +155,7 @@ describe("containerSpec", () => {
 
   it("merges extra env without letting it override core variables", () => {
     const spec = containerSpec({
-      key: "abc123",
+      slug: "abc123",
       image: "dsh-web-profile-playground:1",
       paths: PATHS,
       networkMode: "bridge",
@@ -137,7 +179,7 @@ describe("containerSpec", () => {
 
 describe("dockerRunArgs", () => {
   const bridge = containerSpec({
-    key: "abc123",
+    slug: "abc123",
     image: "dsh-web-profile-playground:1",
     paths: PATHS,
     networkMode: "bridge",
@@ -174,9 +216,31 @@ describe("dockerRunArgs", () => {
     expect(args).not.toContain("--network");
   });
 
+  it("publishes to a non-loopback publicHost and appends web args after the image", () => {
+    const spec = containerSpec({
+      slug: "abc123",
+      image: "dsh-web-profile-playground:1",
+      paths: PATHS,
+      networkMode: "bridge",
+      hostPort: 45123,
+      publishHost: "192.168.9.100",
+      webArgs: ["--public-url", "http://192.168.9.100:45123/", "--trusted-host", "192.168.9.100"],
+    });
+    const args = dockerRunArgs(spec);
+
+    expect(args[args.indexOf("--publish") + 1]).toBe("192.168.9.100:45123:8080");
+    expect(args.at(-5)).toBe("dsh-web-profile-playground:1");
+    expect(args.slice(-4)).toEqual([
+      "--public-url",
+      "http://192.168.9.100:45123/",
+      "--trusted-host",
+      "192.168.9.100",
+    ]);
+  });
+
   it("uses the host network and no publish in host mode", () => {
     const host = containerSpec({
-      key: "abc123",
+      slug: "abc123",
       image: "dsh-web-profile-playground:1",
       paths: PATHS,
       networkMode: "host",
@@ -204,7 +268,7 @@ describe("dockerRunArgs", () => {
 
   it("passes extra mounts and the resolved extra env as flags", () => {
     const spec = containerSpec({
-      key: "abc123",
+      slug: "abc123",
       image: "dsh-web-profile-playground:1",
       paths: PATHS,
       networkMode: "bridge",

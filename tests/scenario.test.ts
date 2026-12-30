@@ -235,6 +235,40 @@ describe("loadScenarios", () => {
     ).resolves.toEqual([]);
   });
 
+  it("rejects a scenario file whose extension is not a script module", async () => {
+    const dir = makeTempDir();
+    mkdirSync(join(dir, "scenarios"), { recursive: true });
+    writeFileSync(
+      join(dir, "scenarios", "static.json"),
+      JSON.stringify({ id: "static", steps: [{ text: "a" }], rubric: "r" }),
+      "utf8",
+    );
+
+    const error = await loadScenarios({
+      configDir: dir,
+      scenarios: ["scenarios/*.json"],
+      targets: {},
+    }).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ScenarioError);
+    expect((error as ScenarioError).message).toContain("static.json");
+    expect((error as ScenarioError).message).toContain(".mjs");
+  });
+
+  it("rejects a mixed glob that picks up a non-script file next to a script scenario", async () => {
+    const dir = makeTempDir();
+    writeScenario(dir, "alpha.mjs", { id: "alpha", steps: [{ text: "a" }], rubric: "r" });
+    writeFileSync(
+      join(dir, "scenarios", "notes.txt"),
+      JSON.stringify({ id: "notes", steps: [{ text: "a" }], rubric: "r" }),
+      "utf8",
+    );
+
+    await expect(
+      loadScenarios({ configDir: dir, scenarios: ["scenarios/*"], targets: {} }),
+    ).rejects.toThrow(ScenarioError);
+  });
+
   it("rejects duplicate scenario ids across files", async () => {
     const dir = makeTempDir();
     writeScenario(dir, "one.mjs", { id: "same", steps: [{ text: "a" }], rubric: "r" });
