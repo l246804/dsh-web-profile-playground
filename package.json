@@ -1,6 +1,6 @@
 {
   "name": "dsh-web-profile-playground",
-  "version": "0.1.0-beta.2",
+  "version": "0.1.0",
   "description": "Unofficial web profile playground for DeepSeek Harness plugin authors. Run a real DSH web profile in an isolated worker.",
   "keywords": [
     "deepseek-harness",
