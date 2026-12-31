@@ -115,7 +115,7 @@ export async function loadScenarios(config: ScenarioConfig): Promise<LoadedScena
   return scenarios;
 }
 
-/** Load one scenario by id without importing every scenario file up front. */
+/** Load one scenario by id while checking all matching files for duplicate IDs. */
 export async function loadScenarioById(
   config: ScenarioConfig,
   id: string,

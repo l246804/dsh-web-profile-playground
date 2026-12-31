@@ -401,14 +401,14 @@ async function findFreePort(host: string): Promise<number> {
   });
 }
 
-/** Stop and remove a container. Fail when it is still there after both commands fail. */
+/** Stop and remove a container, treating an already absent container as success. */
 async function stopContainer(command: string[], name: string): Promise<void> {
   const stop = await runCommand([...command, "stop", "-t", "10", name], 20_000);
   const remove = await runCommand([...command, "rm", "-f", name], 20_000);
-  if (!stop.ok && !remove.ok) {
+  if (!remove.ok) {
     const inspect = await runCommand([...command, "inspect", name], 15_000);
     if (inspect.ok) {
-      throw new EnvironmentError(`cannot stop container ${name}: ${stop.stderr || remove.stderr}`);
+      throw new EnvironmentError(`cannot remove container ${name}: ${remove.stderr || stop.stderr}`);
     }
   }
 }
