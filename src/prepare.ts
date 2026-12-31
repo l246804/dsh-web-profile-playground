@@ -408,7 +408,9 @@ async function stopContainer(command: string[], name: string): Promise<void> {
   if (!remove.ok) {
     const inspect = await runCommand([...command, "inspect", name], 15_000);
     if (inspect.ok) {
-      throw new EnvironmentError(`cannot remove container ${name}: ${remove.stderr || stop.stderr}`);
+      throw new EnvironmentError(
+        `cannot remove container ${name}: ${remove.stderr || stop.stderr}`,
+      );
     }
   }
 }

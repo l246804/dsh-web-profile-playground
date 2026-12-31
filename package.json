@@ -46,6 +46,7 @@
   },
   "scripts": {
     "ci": "vp run build && vp check && vp run typecheck && vp test",
+    "prepare": "vp config",
     "prerelease": "pnpm run ci",
     "release": "bumpp",
     "prepublishOnly": "vp run build"

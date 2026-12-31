@@ -30,6 +30,8 @@ Run the built CLI as `node dist/cli.mjs <subcommand>` in this repository. The re
 
 Run `pnpm run ci` before pushing. CI runs the same script.
 
+The `prepare` script runs `vp config` when dependencies are installed, which installs or refreshes the Vite+ hook dispatcher. The hook in `.vite-hooks/pre-commit` runs `vp staged`, which runs `vp check --fix` on staged files. Run `vp hooks enable` to reinstall the dispatcher after disabling it, and skip the hook for one commit with `VP_GIT_HOOKS=0 git commit ...`.
+
 - When your change alters behavior in `src/`, docs or skills, walk the [doc sync matrix](./AGENTS.md#sync-docs-with-code) item by item. Complete its two closing checks.
 - When you edit a translated file, follow the [ownership and localization rules](./AGENTS.md#doc-ownership-and-i18n) to keep its pair aligned.
 

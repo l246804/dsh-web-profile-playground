@@ -30,6 +30,8 @@ node dist/cli.mjs prepare --target clean --config examples/01-manual-preview/pla
 
 推送之前运行 `pnpm run ci`。CI 执行的是同一个脚本。
 
+安装依赖时，`prepare` 脚本会运行 `vp config`，安装或刷新 Vite+ 的 Git hook 分发器。`.vite-hooks/pre-commit` 中的钩子会运行 `vp staged`，对暂存文件执行 `vp check --fix`。禁用钩子后需要重新安装分发器时运行 `vp hooks enable`，只想跳过单次提交的钩子时使用 `VP_GIT_HOOKS=0 git commit ...`。
+
 - 改动涉及 `src/` 的行为、文档或技能时，按[文档同步矩阵](./AGENTS.zh.md#sync-docs-with-code)逐项核对，并完成其中的两项收尾检查。
 - 修改需要翻译的文件时，按[文档归属与本地化规则](./AGENTS.zh.md#doc-ownership-and-i18n)保持中英文两份文件对齐。
 

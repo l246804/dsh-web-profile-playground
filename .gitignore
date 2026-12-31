@@ -5,6 +5,7 @@ dist
 .DS_Store
 .tmp
 .vitest/
+.vite-hooks/_/
 .dsh-playground/
 *.local
 .env
