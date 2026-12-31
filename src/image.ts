@@ -17,13 +17,8 @@ export function imageTag(version: string, arch = hostArch()): string {
   return `${IMAGE_REPOSITORY}:${version}-${arch}`;
 }
 
-/** The `dsh` executable used for host lookups and version pinning. */
-function dshBin(): string {
-  return process.env.DSH_BIN ?? "dsh";
-}
-
 /** The dsh version the worker image must match. The host's dsh is the source of truth. */
-export async function dshVersion(command = dshBin()): Promise<string> {
+export async function dshVersion(command = process.env.DSH_BIN ?? "dsh"): Promise<string> {
   const result = await runCommand([command, "--version"], 15_000);
   if (!result.ok || result.stdout.trim() === "") {
     throw new EnvironmentError(
@@ -31,10 +26,6 @@ export async function dshVersion(command = dshBin()): Promise<string> {
     );
   }
   return result.stdout.trim().split(/\r?\n/)[0] ?? "";
-}
-
-function dockerContext(): string {
-  return fileURLToPath(new URL("../docker", import.meta.url));
 }
 
 async function imageExists(containerCommand: string[], tag: string): Promise<boolean> {
@@ -91,7 +82,7 @@ export async function buildImage(containerCommand: string[], version = ""): Prom
       `DSH_VERSION=${resolvedVersion}`,
       "-t",
       tag,
-      dockerContext(),
+      fileURLToPath(new URL("../docker", import.meta.url)),
     ],
     600_000,
   );

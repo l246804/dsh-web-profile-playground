@@ -261,14 +261,6 @@ export function seedWorkspace(
   applyFileSeed(config.configDir, seed.dshHome, paths.dshHome);
 }
 
-function seedProfileHomeFiles(
-  config: ResolvedPlaygroundConfig,
-  seed: MergedSeed,
-  paths: WorkerPaths,
-): void {
-  applyFileSeed(config.configDir, seed.profileHome, paths.profileHome);
-}
-
 /**
  * Initialize the worker's web profile and install its tarballs inside a one-shot container
  * of the worker image. Installing on the host would write host pnpm store paths and tarball
@@ -318,7 +310,7 @@ export async function seedProfile(
     stringify(layers.dshHome, { lineWidth: 0 }),
     "utf8",
   );
-  seedProfileHomeFiles(config, seed, paths);
+  applyFileSeed(config.configDir, seed.profileHome, paths.profileHome);
 }
 
 function shellQuote(value: string): string {

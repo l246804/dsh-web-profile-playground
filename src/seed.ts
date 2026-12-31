@@ -245,10 +245,6 @@ interface PreparedPatchLayers {
   profile: PatchRow[];
 }
 
-function patchRowId(row: { id?: string }): string | undefined {
-  return row.id;
-}
-
 function mergeRootFiles(
   root: SeedRoot,
   target: FileSeed | undefined,
@@ -294,7 +290,7 @@ function mergeUserPatch(target: readonly PatchRow[], scenario: readonly PatchRow
   const rows: PatchRow[] = [];
   const byId = new Map<string, number>();
   for (const row of [...target, ...scenario]) {
-    const id = patchRowId(row);
+    const id = row.id;
     if (id === undefined) {
       rows.push(row);
       continue;
@@ -380,9 +376,9 @@ export function mergeSeeds(target: Seed | undefined, scenario?: Seed): MergedSee
  * except when a user row overrides the same id.
  */
 export function patchLayersFor(userPatch: readonly PatchRow[]): PreparedPatchLayers {
-  const overridden = new Set(userPatch.map(patchRowId).filter((id) => id !== undefined));
+  const overridden = new Set(userPatch.map(({ id }) => id).filter((id) => id !== undefined));
   return {
-    dshHome: CORE_PATCH.filter((row) => !overridden.has(patchRowId(row) ?? "")),
+    dshHome: CORE_PATCH.filter((row) => !overridden.has(row.id ?? "")),
     profile: [...userPatch],
   };
 }
