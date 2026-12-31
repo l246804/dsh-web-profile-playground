@@ -119,8 +119,6 @@ DSH 在 `web.log` 中打印的是容器路径；对应的宿主路径取自 `pre
 
 `cli.ts` 用 `runSafely` 包裹每个动作：`PlaygroundError` 按自身的 `code` 与 `exitCode` 输出，其他异常映射为 `INTERNAL`、退出码 1，并在标准错误打印堆栈。带 `--json` 时，失败在标准输出打印一行 `{ ok: false, command, error: { code, message } }`，当 `PlaygroundError.data` 存在时一并附带 `data` 字段；不带时把 `<command>: <message>` 写到标准错误。`main` 捕获 `CommanderError`：完全不带参数运行时把帮助写到标准错误并以退出码 1 结束；`--help` 和 `--version` 输出纯文本并以退出码 0 结束（跟在子命令后并带 `--json` 时也一样）；根命令后的 `--json` 等未知选项转为 `UsageError`，在标准输出报告 `USAGE` JSON。
 
-`doctor` 依次检查 Node、容器命令行、宿主 `dsh --version` 和镜像，找到或加载到配置文件时追加 `config` 检查；失败时错误消息为 `doctor checks failed: ...` 并总是携带 `data.checks`。只有 `config` 项失败时错误码为 `CONFIG`、退出码 1；其他检查有失败时为 `ENVIRONMENT`、退出码 2。
-
 `stop` 先加载配置，再把同时传入 `--target` 与 `--all` 判为 `UsageError`。`stop --all` 只扫描 `workers/` 下的直接子目录，遇到个别失败继续处理其余实例，最后把首个错误包成携带 `data: { stopped }` 的 `PlaygroundError` 抛出。`clean` 必须二选一传入 `--archived` 或 `--stopped`，两个选项都不传或同时传都抛 `UsageError`；成功时返回排序后的绝对路径列表。
 
 <a id="image-and-runtime"></a>

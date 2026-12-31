@@ -464,33 +464,22 @@ This exposes a token-bearing page over plain HTTP on the LAN: enable it only on 
 <details>
 <summary><strong>A browser on another machine cannot open `data.url` (the link is `127.0.0.1`)</strong></summary>
 
-`runtime.publicHost` defaults to `127.0.0.1`, so container ports publish only to the loopback address of the Docker host and only a browser on that host opens the link directly. Set `runtime.publicHost` to the host's LAN IP and rebuild the worker:
-
-```ts
-export default defineConfig({
-  runtime: { containerCommand: ["docker"], publicHost: "192.168.1.10" },
-  targets: { manual: {} },
-});
-```
+See [LAN access](#public-host). Set `runtime.publicHost` to the host's LAN IP, then rebuild with:
 
 ```sh
 pnpm exec dsh-wpp prepare --target manual --config playground/playground.config.ts --reset --json
 ```
 
-The new `data.url` opens from other machines on the same LAN. If the browser and the host are not on one network, forward the port yourself; setting `runtime.publicHost` is the standing solution. This is plain HTTP with an access token, so enable it only on trusted networks, avoid sharing the link with untrusted people, and `stop` the worker when done.
+The returned URL works from the same LAN; if the browser and host are on different networks, forward the port yourself. It is plain HTTP with an access token, so use a trusted network, do not share it with untrusted people, and stop the worker when done.
 
 </details>
 
 <details>
 <summary><strong>`prepare` reports a missing plugin tarball, or the `doctor` `config` check fails</strong></summary>
 
-The `.tgz` files named in `profile.packages` must already exist. Both the `doctor` `config` check and `prepare` verify `.tgz` paths, existing `assets` and `mounts.source` paths, and set `${VAR}` variables in `env`.
+See [configuration](#configuration) for seed reference checks. Build each `profile.packages` tarball first, then rerun `pnpm exec dsh-wpp doctor --config playground/playground.config.ts --json`; add optional `${VAR}` keys only when the host variable exists and put required values in the host environment or the adjacent `.env`.
 
-Run your project's pack command to build the `.tgz` first (look in `package.json` `scripts`, for example `pnpm run build:plugin`), or chain packing into the script, for example `"playground:prepare": "pnpm run build:plugin && dsh-wpp prepare --config playground/playground.config.ts"`.
-
-For `${VAR}` errors, only write optional variables into `env` when the host environment sets them (use the conditional pattern from [Quick start](#quick-start)) instead of referencing them unconditionally; set required variables in the host environment or in the `.env` beside the config file. Then rerun `pnpm exec dsh-wpp doctor --config playground/playground.config.ts --json` and confirm the `config` check passes.
-
-Credential and privacy note: never write secret values into config files committed to version control, command output, logs, screenshots or your reply; never read host credential store files (such as `$DSH_HOME/.credentials.yaml`) for API keys; and before passing host credentials into a worker or referencing a personal gateway address (such as a local proxy) in the config, tell the user and get their agreement, keeping personal gateway addresses and personal machine paths out of shared configs.
+Never write secrets to committed configs, output, logs, screenshots or replies, or read `$DSH_HOME/.credentials.yaml` for keys. Get agreement before passing host credentials or a personal gateway address into a worker, and keep personal paths out of shared configs.
 
 </details>
 
@@ -538,9 +527,7 @@ When the current agent environment has no such tool, or the browser fails to sta
 <details>
 <summary><strong>A worker already exists, or two configs sharing `stateDir` conflict</strong></summary>
 
-`prepare` derives the directory name from the target and scenario: `<target>` without a scenario and `<target>--<scenarioId>` with one. To rebuild the same worker, add `--reset` to `prepare` and the old directory moves under `<stateDir>/archive/<slug>/<timestamp>/`.
-
-When the error says the directory belongs to another `configFile`, two configs share one `stateDir`. Give each its own `runtime.stateDir`; do not overwrite another config's worker with `--reset`.
+See [`prepare` and worker identity](#cli-contract). Rebuild an existing worker with `--reset`; if another `configFile` owns the slug, give each config its own `runtime.stateDir` instead of overwriting it.
 
 </details>
 

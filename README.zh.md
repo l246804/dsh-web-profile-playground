@@ -464,33 +464,22 @@ npx skills add l246804/dsh-web-profile-playground --skill dsh-web-profile-playgr
 <details>
 <summary><strong>浏览器在其他机器上打不开 `data.url`（链接是 `127.0.0.1`）</strong></summary>
 
-`runtime.publicHost` 默认为 `127.0.0.1`，容器端口只发布到运行 Docker 的宿主机的回环地址，所以只有这台宿主机的浏览器能直接打开。把 `runtime.publicHost` 设为宿主机的局域网 IP，再重建实例：
-
-```ts
-export default defineConfig({
-  runtime: { containerCommand: ["docker"], publicHost: "192.168.1.10" },
-  targets: { manual: {} },
-});
-```
+参见[局域网直接访问](#public-host)。把 `runtime.publicHost` 设为宿主机局域网 IP，再执行：
 
 ```sh
 pnpm exec dsh-wpp prepare --target manual --config playground/playground.config.ts --reset --json
 ```
 
-新返回的 `data.url` 可以直接从局域网其他机器打开。如果浏览器和宿主机不在同一个网络，也可以自行做端口转发；常驻做法是设置 `runtime.publicHost`。注意这是明文 HTTP 加访问令牌，只在可信网络上开启，不要把链接分享给不可信的人，用完立刻 `stop`。
+新网址可从同一局域网打开；浏览器与宿主机不在同一网络时需要自行转发端口。这是明文 HTTP 加访问令牌，只在可信网络上使用，不要分享给不可信的人，用完停止工作实例。
 
 </details>
 
 <details>
 <summary><strong>`prepare` 报找不到插件安装包，或 `doctor` 的 `config` 项失败</strong></summary>
 
-`profile.packages` 指向的 `.tgz` 必须事先存在。`doctor` 的 `config` 项和 `prepare` 都会检查 `.tgz` 路径、`assets` 与 `mounts.source` 是否存在，以及 `env` 中的 `${VAR}` 是否已设置。
+种子引用校验见[配置](#configuration)。先生成 `profile.packages` 所需的 `.tgz`，再运行 `pnpm exec dsh-wpp doctor --config playground/playground.config.ts --json`；可选 `${VAR}` 只在宿主变量存在时写入，必填值放在宿主环境或配置旁的 `.env`。
 
-先运行项目的打包命令生成 `.tgz`（在 `package.json` 的 `scripts` 里找，例如 `pnpm run build:plugin`），或者把打包命令和 `prepare` 串成一个 script，例如 `"playground:prepare": "pnpm run build:plugin && dsh-wpp prepare --config playground/playground.config.ts"`。
-
-`${VAR}` 报错时：可选变量只在宿主设置了对应环境变量时才写入 `env`（参照[快速开始](#quick-start)的条件写法），不要在变量未设置时硬引用；必填变量先在宿主环境设置，或写进配置文件旁的 `.env`。修好后重跑 `pnpm exec dsh-wpp doctor --config playground/playground.config.ts --json`，确认 `config` 项通过。
-
-凭据与隐私注意：不要把密钥明文写进提交进版本库的配置文件、命令输出、日志、截图或回复里；不要读取宿主凭据存储文件（如 `$DSH_HOME/.credentials.yaml`）获取 API 密钥；把宿主凭据传进工作实例或在配置中引用个人网关地址（如本机代理）前，先告知用户并征得同意，个人网关地址与个人机器路径不要写进共享配置。
+不要把密钥写进提交到版本库的配置、输出、日志、截图或回复，也不要读取 `$DSH_HOME/.credentials.yaml` 获取密钥。把宿主凭据或个人网关地址传入工作实例前先征得同意，个人路径不要写进共享配置。
 
 </details>
 
@@ -538,9 +527,7 @@ pnpm exec dsh-wpp image build
 <details>
 <summary><strong>提示工作实例已存在，或不同配置共用 `stateDir` 冲突</strong></summary>
 
-`prepare` 用目标名和场景决定目录名：不带场景是 `<target>`，带场景是 `<target>--<scenarioId>`。重建同一实例给 `prepare` 加 `--reset`，旧目录会归档到 `<stateDir>/archive/<slug>/<timestamp>/`。
-
-如果报错指出该目录属于另一个 `configFile`，说明两份配置共用了一个 `stateDir`。给它们分别设置 `runtime.stateDir` 即可，不要用 `--reset` 覆盖别人的实例。
+参见[命令行契约中的 `prepare` 与工作实例标识](#cli-contract)。重建已有实例时加 `--reset`；如果 slug 属于另一个 `configFile`，为两份配置分别设置 `runtime.stateDir`，不要覆盖它。
 
 </details>
 

@@ -119,8 +119,6 @@ Paths printed by DSH in `web.log` use container paths. The host counterparts are
 
 `cli.ts` wraps every action in `runSafely`, which sends `PlaygroundError` instances through their own `code` and `exitCode` and maps any other exception to `INTERNAL` with exit 1 and a stack trace on stderr. With `--json`, failures print one `{ ok: false, command, error: { code, message } }` line on stdout, plus a `data` field when `PlaygroundError.data` is defined; without it, `<command>: <message>` goes to stderr. `main` catches `CommanderError`: running with no arguments prints help to stderr and exits 1, `--help` and `--version` print plain text and exit 0 (including after a subcommand with `--json`), and unknown options such as root-level `--json` become `UsageError` reported on stdout as `USAGE` JSON.
 
-`doctor` checks Node, the container CLI, host `dsh --version` and the image in order, adds a `config` check when a config file is found or loaded, and reports failures as `doctor checks failed: ...` with `data.checks` always attached. When only the `config` check fails, the code is `CONFIG` with exit 1; when any other check fails, it is `ENVIRONMENT` with exit 2.
-
 `stop` loads the config before it rejects `--target` together with `--all` as `UsageError`. `stop --all` scans only direct subdirectories under `workers/`, continues after individual failures, and throws the first failure wrapped as a `PlaygroundError` carrying `data: { stopped }`. `clean` requires exactly one of `--archived` and `--stopped` and raises `UsageError` when neither or both are passed; success returns a sorted list of absolute paths.
 
 <a id="image-and-runtime"></a>
