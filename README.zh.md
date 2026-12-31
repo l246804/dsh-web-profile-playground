@@ -60,9 +60,9 @@
 | DeepSeek Harness | 命令行中有 `dsh`（`dsh --version` 可执行），或 `DSH_BIN` 指向它的二进制路径 |
 | 容器运行时 | 默认 Docker；也可以在 `runtime.containerCommand` 中指定 Podman 或 nerdctl |
 
-运行 `dsh-wpp` 命令行（`doctor`、`image build`、`prepare`、`list`、`stop`、`clean`）只需要以上三项，不需要任何浏览器自动化工具。装好后运行 `pnpm exec dsh-wpp doctor` 可一次检查以上三项。
+只用命令行运行 `dsh-wpp`（`doctor`、`image build`、`prepare`、`list`、`stop`、`clean`）时，只需要以上三项，不需要浏览器工具。装好后运行 `pnpm exec dsh-wpp doctor` 可一次检查以上三项。
 
-让智能体自动打开页面做临时界面验证或场景运行时，验证智能体所在环境需要具备浏览器自动化能力：能独立打开会话上下文或浏览器会话、读取页面可访问性结构或元素定位、执行页面 JavaScript（用于截图前临时调整滚动容器样式）、捕获网络请求与响应（取证用）并截取 PNG 图片。这类工具由宿主环境提供和安装，演练场本身不安装也不绑定某款工具。没有这类能力时，手动预览照样可用：`prepare` 返回 `data.url`，由你在自己的浏览器里打开。
+由智能体驱动界面验证或运行场景时，使用能在独立会话中打开工作实例、操作页面并截取图片的浏览器工具。检查确实需要时再读取页面结构或观察网络请求。本包要求宿主环境提供这类工具，不安装也不选择具体工具。没有浏览器工具时，改用手动预览：`prepare` 返回 `data.url`，交给你在自己的浏览器中打开。
 
 工作实例默认只监听本机回环地址 `127.0.0.1`；若你的浏览器不在运行 Docker 的宿主机上（例如通过局域网 IP 访问 DSH Web），把 `runtime.publicHost` 设为宿主机的局域网 IP，返回的 `data.url` 即可从局域网其他机器直接打开。
 
@@ -262,7 +262,7 @@ export default defineScenario({
 
 随包附带的验证技能是一份自包含的操作手册，涵盖定位或准备配置与目标、临时界面验证、场景运行和手动预览四种入口，以及完整截图、读取当前运行 DSH 版本的会话证据和 `pass`、`fail`、`unverified` 判定结论的方法。完整内容见[验证技能](./skills/dsh-web-profile-playground/SKILL.zh.md)。
 
-验证技能随 `dsh-web-profile-playground` npm 包一起分发。你可以用通用的 [`skills` CLI](https://www.npmjs.com/package/skills) 安装它，也可以直接从已安装的包里读取文件，无需往技能目录复制文件。
+验证技能随 `dsh-web-profile-playground` npm 包一起分发。你可以用通用的 [`skills` CLI](https://www.npmjs.com/package/skills) 安装受管理的副本，也可以直接从已安装的包里读取随包文件。
 
 | 方式 | 做法 | 适合场景 |
 | --- | --- | --- |
@@ -534,7 +534,7 @@ pnpm exec dsh-wpp image build
 <details>
 <summary><strong>`.dsh-playground` 占用磁盘越来越大，想清理历史文件</strong></summary>
 
-`stop` 保留现场供取证，不会自动删盘；`--reset` 归档旧目录也会继续占用空间。按需清理：
+`stop` 保留工作实例文件供取证，不会自动删除；`--reset` 归档旧目录也会继续占用空间。按需清理：
 
 ```sh
 # Remove stopped and failed worker directories (running workers and lock files stay)
@@ -554,12 +554,6 @@ pnpm exec dsh-wpp clean --archived --config playground/playground.config.ts
 `assets` 和 `files` 写入时会把符号链接解引用为真实内容，复制成普通文件或目录。要测试软链接相关的预览或插件行为，在 `prepare` 之后用会话命令或容器内 `ln -s` 创建符号链接。
 
 </details>
-
-## 🔗 友情链接
-
-- [LinuxDo - 新的理想型社区](https://linux.do/)
-- [dsh-pstack](https://github.com/l246804/dsh-pstack)：把 pstack 的规划、实现、审查与验证工作流带进 DeepSeek Harness 的插件。
-- [dsh-patch-pack](https://github.com/l246804/dsh-patch-pack)：面向 DeepSeek Harness 内置插件的集中补丁包，一站式修复兼容性问题并提供轻量优化。
 
 ## 🤝 参与贡献
 

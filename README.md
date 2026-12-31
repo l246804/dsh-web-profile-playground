@@ -60,9 +60,9 @@
 | DeepSeek Harness | `dsh` on `PATH` (`dsh --version` works), or `DSH_BIN` pointing to the binary |
 | Container runtime | Docker by default; set Podman or nerdctl in `runtime.containerCommand` |
 
-Running the `dsh-wpp` CLI (`doctor`, `image build`, `prepare`, `list`, `stop`, `clean`) needs only the three items above and no browser automation tool. Run `pnpm exec dsh-wpp doctor` after installing to check all three.
+CLI-only use of `dsh-wpp` (`doctor`, `image build`, `prepare`, `list`, `stop`, `clean`) needs the three requirements above and no browser tool. Run `pnpm exec dsh-wpp doctor` after installing to check all three.
 
-For an agent to open the page itself during ad-hoc UI verification or a scenario run, the verifying agent's environment needs browser automation capability: opening an isolated context or browser session, reading page accessibility structure or element locators, running page JavaScript (to adjust scroll container styles before a complete screenshot), capturing network requests and responses for evidence, and taking PNG screenshots. The host environment provides and installs such tools; the playground neither installs nor binds any specific tool. Without that capability, manual preview still works: `prepare` returns `data.url` for you to open in your own browser.
+For agent-driven UI verification and scenario runs, use a browser tool that can open the worker in its own session, interact with the page and take screenshots. Use page inspection or network observation when the check needs them. The package expects the host environment to provide this tool; it does not install or select one. Without a browser tool, use manual preview: `prepare` returns `data.url` for you to open in your browser.
 
 Workers listen only on the host loopback address `127.0.0.1` by default. When your browser does not run on the Docker host (for example you reach DSH Web through a LAN IP), set `runtime.publicHost` to the host's LAN IP and open the returned `data.url` from other machines on the network.
 
@@ -262,7 +262,7 @@ The agent runs `prepare --target agent --scenario hello --config playground/play
 
 The bundled verification skill is a self-contained playbook for agents. It covers locating or preparing config and targets, ad-hoc UI verification, scenario runs and manual previews, including complete screenshots, session evidence from the running DSH version and `pass`/`fail`/`unverified` verdicts. Read the full text in [the verification skill](./skills/dsh-web-profile-playground/SKILL.md).
 
-The skill ships inside the `dsh-web-profile-playground` npm package. You can install it with the generic [`skills` CLI](https://www.npmjs.com/package/skills) or read it directly from the installed package, with no files copied into skill directories.
+The skill ships inside the `dsh-web-profile-playground` npm package. You can install a managed copy with the generic [`skills` CLI](https://www.npmjs.com/package/skills), or read the bundled file directly from the installed package.
 
 | Method | How to use it | Best for |
 | --- | --- | --- |
@@ -520,7 +520,7 @@ When the current agent environment has no such tool, or the browser fails to sta
 <details>
 <summary><strong>The skill copy in the project did not update after upgrading the package</strong></summary>
 
-`skills sync` updates copies recorded in `skills-lock.json`; files placed outside `skills` management are left untouched. To update a managed copy, run `npx skills sync --copy -a universal -y` in the project root as described in the [verification skill](#how-verification-works) section. To always read the bundled file matching the installed npm package without maintaining a copy, run `pnpm exec dsh-wpp skill --zh` and read the printed file.
+`skills sync` updates copies recorded in `skills-lock.json`; files placed outside `skills` management are left untouched. To update a managed copy, run `npx skills sync --copy -a universal -y` in the project root as described in the [verification skill](#how-verification-works) section. To always read the bundled file matching the installed npm package without maintaining a copy, run `pnpm exec dsh-wpp skill` and read the printed file.
 
 </details>
 
@@ -534,7 +534,7 @@ See [`prepare` and worker identity](#cli-contract). Rebuild an existing worker w
 <details>
 <summary><strong>`.dsh-playground` keeps growing and I want to clean up old files</strong></summary>
 
-`stop` keeps the scene for evidence collection and never deletes disk files, and `--reset` archives also keep taking space. Clean up on demand:
+`stop` keeps worker files for evidence collection and never deletes them; `--reset` archives also keep taking space. Clean up on demand:
 
 ```sh
 # Remove stopped and failed worker directories (running workers and lock files stay)
@@ -554,12 +554,6 @@ pnpm exec dsh-wpp clean --archived --config playground/playground.config.ts
 `assets` and `files` writing dereferences symlinks into their real content and copies them as plain files or directories. To test symlink previews or plugin behavior, create the symlinks after `prepare` with a session command or `ln -s` inside the container.
 
 </details>
-
-## 🔗 Friendly links
-
-- [LinuxDo - 新的理想型社区](https://linux.do/)
-- [dsh-pstack](https://github.com/l246804/dsh-pstack): Brings pstack's planning, implementation, review, and verification workflows to DeepSeek Harness.
-- [dsh-patch-pack](https://github.com/l246804/dsh-patch-pack): A centralized patch pack for DeepSeek Harness official plugins: compatibility fixes and lightweight optimizations in one package.
 
 ## 🤝 Contributing
 
