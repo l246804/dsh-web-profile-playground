@@ -1,6 +1,6 @@
 ---
 name: dsh-web-profile-playground
-description: 在隔离容器中运行 DeepSeek Harness web profile 工作实例。用于准备或修改演练场配置与目标、按场景或临时界面验证 DSH Web 中的插件行为，或启动供人操作的手动预览网址。
+description: 在需要准备或修改本包的演练场配置与目标、运行场景、验证 DSH Web 中的插件行为或启动手动预览时使用。覆盖工作实例生命周期、页面检查、证据收集和结论判定。
 ---
 
 # dsh-web-profile-playground
@@ -19,7 +19,7 @@ description: 在隔离容器中运行 DeepSeek Harness web profile 工作实例�
 ### 1. 定位配置与调用方式
 
 - 用户给了配置路径、目标或场景时直接使用。
-- 否则在项目文件里（排除依赖目录与构建产物）搜索 `dsh-wpp`、`dsh-web-profile-playground` 和 `--config`，找到现有的调用。
+- 否则在项目文件里（排除依赖目录与构建产物）搜索 `dsh-wpp` 或 `dsh-web-profile-playground`，找到现有的调用。
 - 搜索名为 `playground.config` 的脚本模块，读取每个候选配置的 `targets` 和 `--config` 使用情况。
 - 仍有多个候选时，询问用户选哪一个。
 
@@ -52,7 +52,7 @@ dsh-wpp doctor --config <path> --json
 - `doctor` 检查 Node、`runtime.containerCommand`、宿主 `dsh --version` 和工作实例镜像。加载到配置时，`config` 检查还会校验场景文件和种子引用（`profile.packages`、`assets`、`mounts.source`、`${VAR}`）。
 - `image` 失败时：运行 `dsh-wpp image build --json`，再重跑 `doctor`。
 - `config` 失败时：缺少插件安装包文件就运行项目的构建或打包命令，否则修复指定的配置条目或 `${VAR}` 变量（需要具体取值时询问用户）。
-- 临时界面验证和场景运行使用当前环境中可用的浏览器工具：能在独立会话里操作页面、读取和执行页面结构与脚本、按需抓取网络请求并截取 PNG 图片。
+- 临时界面验证和场景运行使用当前环境中可用的浏览器工具：能在独立会话里操作页面并截取图片。检查需要时再读取页面结构或观察网络请求。
 - 环境没有可用的浏览器工具时，告知用户并改为交付手动预览。
 
 完成条件：`doctor` 退出码为 0 并返回 `ok: true`，`data.checks` 每一项都是 `ok: true`，目标在 `targets` 中存在，且浏览器能力可用（或当前模式为手动预览）。
@@ -73,7 +73,7 @@ dsh-wpp prepare --target <name> --config <path> --json
 
 - 记下 `slug`、`url`、`stateFile` 和 `scenarioFile`（取自 `data`，运行器额外打印多行时读取其中的 JSON 行）。
 - 使用项目现成的脚本或任务时，传入相同的 `--target`、`--scenario` 和 `--json` 选项，并遵循该运行器的参数转发约定。
-- 工作实例已存在时，先收集证据或询问用户，再给同一条命令加 `--reset` 重跑。它会把旧目录归档到 `<stateDir>/archive/<slug>/<timestamp>/`，状态写为 `status: "stopped"` 和 `archivedAt`。
+- 工作实例已存在时，先收集需要的证据，再给同一条命令加 `--reset` 重跑。它会把旧目录归档到 `<stateDir>/archive/<slug>/<timestamp>/`，状态写为 `status: "stopped"` 和 `archivedAt`。
 - `slug` 属于另一个 `configFile` 时，为每份配置设置各自的 `runtime.stateDir`。
 - 读取 `warnings`。空列表只是尽力收集的结果；当页面面板报错（如 `Refresh failed`）时，检查 HTTP 响应和容器日志以确认 `profile.patch` 是否生效。
 
@@ -94,7 +94,7 @@ dsh-wpp prepare --target <name> --config <path> --json
 
 ### 6. 停止并按需清理
 
-非手动预览任务结束时，先关闭浏览器会话，再用启动时的 `--target` 和 `--scenario` 停止（或用配对的停止脚本）：
+非手动预览任务结束时，先关闭自己打开的浏览器会话，再用启动时的 `--target` 和 `--scenario` 停止（或用配对的停止脚本）：
 
 场景工作实例：
 
@@ -145,10 +145,10 @@ dsh-wpp clean --archived --config <path>
 
 <a id="session-evidence"></a>
 
-停止工作实例前，从 `data.url` 指向的这个工作实例以只读方式收集证据，范围限定在这个实例内。按以下顺序尝试来源，当前来源缺某项事实时再换下一个：
+停止工作实例前，从 `data.url` 指向的这个工作实例以只读方式收集证据，范围限定在这个实例内。按以下顺序尝试来源，当前来源无法提供所需事实时再换下一个：
 
 1. **`data.url` 页面**：查看会话视图、历史记录、详情、运行诊断或导出功能，导出文件保存到 `dirname(data.stateFile)` 下。
-2. **HTTP 流量**：抓取页面在打开会话列表、历史或详情时发出的请求，读取返回的 JSON，或用页面的请求头按当前 DSH 版本返回的数据结构重放读取请求。
+2. **HTTP 流量**：观察页面在打开会话列表、历史或详情时发出的请求并读取返回的 JSON。只有页面提供了所需请求头和请求结构时才重放读取请求。
 3. **启动日志**：读取 `web.log`（与 `state.json` 同目录）排查 `prepare` 启动失败和插件初始激活错误，它只包含启动阶段日志。
 4. **运行日志**：会话开始后的报错（模型服务拒绝、运行期插件或工具错误），先看页面会话、运行诊断或 HTTP 响应；需要更多细节时运行 `<containerCommand> logs <containerName>`（`containerName` 取自 `state.json` 或 `list --json`）。
 
@@ -175,33 +175,4 @@ dsh-wpp clean --archived --config <path>
 <a id="cli"></a>
 ## 命令行参考
 
-配置查找与格式规则：
-
-- 配置不在当前工作目录时，在子命令后传 `--config <path>`，除非项目现成的任务或脚本已经提供了它。
-- 不传 `--config` 时，CLI 只在当前工作目录查找 `playground.config`。
-- 配置和场景按上面说明写成带默认导出的脚本模块；`CONFIG` 报错会列出支持的脚本扩展名。
-- 校验会拒绝未知字段、非脚本后缀的场景匹配、重叠的 `files`/`assets` 目标路径、重复的挂载目标和未设置的 `${VAR}` 变量。
-- 保留文件（`cordis.patch.yml` 在 `dshHome`/`profileHome` 下、`package.json` 在 `profileHome` 下）通过 `profile.patch` 和 `profile.packages` 管理，不用 `files`/`assets` 直接写。
-
-| 命令 | 作用 |
-| --- | --- |
-| `dsh-wpp skill [--zh] [--json]` | 打印随包技能文件路径（带 `--zh` 时打印 `SKILL.zh.md`），不需要配置或容器运行时。 |
-| `dsh-wpp doctor [--config <path>] [--json]` | 检查 Node、容器命令行、`dsh` 版本、镜像，以及（有配置时）静态 `config` 种子检查。 |
-| `dsh-wpp image build [--config <path>] [--json]` | 按宿主 `dsh --version` 构建工作实例镜像，不需要配置。 |
-| `dsh-wpp list --config <path> [--json]` | 列出匹配的场景和 `workers/` 下的工作实例及其状态、网址和宿主路径 `paths`。 |
-| `dsh-wpp prepare --target <name> [--scenario <id>] [--reset] [--port <n>] --config <path> [--json]` | 启动工作实例，返回 `slug`、`target`、`scenario`、`url`、各宿主目录、`stateFile`、`scenarioFile`、`warnings` 和可选的 `archiveDir`。 |
-| `dsh-wpp stop (--target <name> [--scenario <id>] \| --all) --config <path> [--json]` | 停止容器并保留磁盘文件；`--all` 部分失败时报错同时返回 `data.stopped`。 |
-| `dsh-wpp clean (--stopped \| --archived) --config <path> [--json]` | 删除已停止/失败的工作实例目录或归档桶目录，返回 `data.removed`。 |
-
-运行 `dsh-wpp <subcommand> --help` 查看参数写法与 `--json` 信封细节。带 `--json` 时标准输出为一行 JSON（`--help` 和 `--version` 仍为纯文本）：
-
-- 成功：`{ "ok": true, "command", "data" }`。
-- 失败：`{ "ok": false, "command", "error": { "code", "message" } }` 以及可选的 `data`。
-
-| `error.code` | 退出码 | 下一步处理 |
-| --- | --- | --- |
-| `USAGE` | 1 | 参数有误、目标或场景未知、实例已存在但未加 `--reset`、`slug` 属于另一个 `configFile`、锁被占用，或 `stop`/`clean` 组合不当。读取 `error.message` 后调整参数或询问用户。 |
-| `CONFIG` | 1 | 配置或场景脚本模块、`state.json` 加载或校验失败，或种子引用无法解析。按指出的字段、文件或变量修复，不确定时询问用户。 |
-| `ENVIRONMENT` | 2 | 容器命令行、宿主 `dsh`、镜像、profile 初始化或停止容器失败。运行 `doctor --json` 并修好失败的检查项。 |
-| `START_FAILED` | 2 | 容器在打印网址前退出或 HTTP 响应超时。读取 `web.log` 和容器日志。 |
-| `INTERNAL` | 1 | 未预期异常。报告 `error.message` 和标准错误堆栈。 |
+需要确切的命令写法、配置查找规则、输出字段或错误处理时，读取随包的[命令行参考](CLI.zh.md)。如果已安装的包版本与参考文件不同，以子命令的 `--help` 输出和 `error.message` 为准。
