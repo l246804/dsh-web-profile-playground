@@ -7,7 +7,7 @@ description: Use when preparing or editing this package's playground config or t
 
 Run DSH `web` profiles as isolated container workers and verify plugins in DSH Web. Containers run through `runtime.containerCommand` in the config.
 
-Use `dsh-wpp` (the alias for `dsh-web-profile-playground`) through the project's package runner in a project that installs the package, or through an existing project task or script that invokes it.
+Invoke the CLI as `pnpm exec dsh-wpp` in a project that installs the package, or through an existing project task or script that invokes it; with another package runner, replace `pnpm exec`. `dsh-wpp` is the alias for `dsh-web-profile-playground`.
 
 - **Target**: named seed fields under `targets` (`profile.packages`, `profile.patch`, files, `env`, mounts) that define a worker's initial state.
 - **Scenario**: a named check (`id`, `steps`, `rubric`, optional `targets` and seed fields) in a script module matched by `scenarios` globs. `steps` run in order; `rubric` stays with you as the judge.
@@ -46,11 +46,11 @@ Done when the config declares only what the agreed task requires and every crede
 Run the environment check (or pass `--json` to the project's `doctor` task):
 
 ```sh
-dsh-wpp doctor --config <path> --json
+pnpm exec dsh-wpp doctor --config <path> --json
 ```
 
 - `doctor` checks Node, `runtime.containerCommand`, host `dsh --version` and the worker image. When a config loads, a `config` check also validates scenario files and seed references (`profile.packages`, `assets`, `mounts.source`, `${VAR}`).
-- On `image` failure: run `dsh-wpp image build --json`, then rerun `doctor`.
+- On `image` failure: run `pnpm exec dsh-wpp image build --json` as a background job and poll it, because a first build downloads system and npm packages and can take many minutes. Progress streams to stderr; run `doctor` again when the build exits 0, and pass `--timeout <seconds>` to raise the default 30-minute limit.
 - On `config` failure: run the project's build or pack command for missing package files, or fix the named config entry or `${VAR}` variable (ask the user when values are needed).
 - For ad-hoc UI verification and scenario runs, use an available browser tool that can drive a page in its own session and take screenshots. Use page inspection or network observation when the check needs them.
 - When no browser tool is available, tell the user and deliver manual preview instead.
@@ -62,17 +62,17 @@ Done when `doctor` exits 0 with `ok: true`, every `data.checks` entry is `ok: tr
 Scenario run:
 
 ```sh
-dsh-wpp prepare --target <name> --scenario <id> --config <path> --json
+pnpm exec dsh-wpp prepare --target <name> --scenario <id> --config <path> --json
 ```
 
 Ad-hoc UI verification or manual preview:
 
 ```sh
-dsh-wpp prepare --target <name> --config <path> --json
+pnpm exec dsh-wpp prepare --target <name> --config <path> --json
 ```
 
 - Record `slug`, `url`, `stateFile` and `scenarioFile` from `data` (read the JSON line when a runner prints extra lines).
-- When using an existing project script or task, pass the same `--target`, `--scenario` and `--json` options and follow that runner's argument-forwarding convention.
+- When using an existing project script or task, pass the same `--target`, `--scenario` and `--json` options and follow that runner's argument-forwarding convention. Never insert a `--` separator: it reaches `dsh-wpp` literally and fails with `USAGE`.
 - When the worker already exists, collect any needed evidence, then rerun the same command with `--reset`. This archives the old directory to `<stateDir>/archive/<slug>/<timestamp>/` with `status: "stopped"` and `archivedAt`.
 - When `slug` belongs to another `configFile`, give each config its own `runtime.stateDir`.
 - Read `warnings`. An empty list is best-effort; when a page panel fails (such as `Refresh failed`), inspect HTTP responses and container logs to confirm `profile.patch` took effect.
@@ -99,32 +99,32 @@ For non-preview runs, close the browser session you opened and stop with the sam
 Scenario worker:
 
 ```sh
-dsh-wpp stop --target <name> --scenario <id> --config <path>
+pnpm exec dsh-wpp stop --target <name> --scenario <id> --config <path>
 ```
 
 Scenario-less worker (stops only this target's scenario-less instance):
 
 ```sh
-dsh-wpp stop --target <name> --config <path>
+pnpm exec dsh-wpp stop --target <name> --config <path>
 ```
 
 All workers in `stateDir` (shared by configs sharing `stateDir`):
 
 ```sh
-dsh-wpp stop --all --config <path>
+pnpm exec dsh-wpp stop --all --config <path>
 ```
 
 - Leave manual previews running until the user asks to stop, and include the matching `stop` command in your reply.
 - `stop` keeps files on disk. For disk cleanup, pass exactly one flag:
 
 ```sh
-dsh-wpp clean --stopped --config <path>
-dsh-wpp clean --archived --config <path>
+pnpm exec dsh-wpp clean --stopped --config <path>
+pnpm exec dsh-wpp clean --archived --config <path>
 ```
 
 `clean --stopped` removes `stopped` and `failed` worker directories (keeping locks and running workers); `clean --archived` removes archive buckets.
 
-Done when `stop` exits 0 and `dsh-wpp list --config <path> --json` reports `status: "stopped"` for the targeted workers, or manual preview is running with stop instructions given to the user.
+Done when `stop` exits 0 and `pnpm exec dsh-wpp list --config <path> --json` reports `status: "stopped"` for the targeted workers, or manual preview is running with stop instructions given to the user.
 
 <a id="evidence"></a>
 ## Evidence and verdicts

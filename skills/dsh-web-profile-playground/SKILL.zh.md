@@ -7,7 +7,7 @@ description: 在需要准备或修改本包的演练场配置与目标、运行�
 
 把 DSH `web` profile 作为隔离容器工作实例运行，并在 DSH Web 中验证插件。容器运行命令以配置中的 `runtime.containerCommand` 为准。
 
-使用 `dsh-wpp`（`dsh-web-profile-playground` 的命令别名）时，在安装了该包的项目中通过项目的包运行器调用，或通过项目中已有的调用它的任务或脚本执行。
+在安装了该包的项目中以 `pnpm exec dsh-wpp` 调用 CLI，或通过项目中已有的调用它的任务或脚本执行；使用其他包运行器时替换 `pnpm exec`。`dsh-wpp` 是 `dsh-web-profile-playground` 的命令别名。
 
 - **目标（Target）**：`targets` 下的命名种子字段（`profile.packages`、`profile.patch`、文件、`env`、挂载），决定工作实例的初始状态。
 - **场景（Scenario）**：一项命名检查（`id`、`steps`、`rubric`，可选 `targets` 和种子字段），定义在 `scenarios` 通配规则匹配到的脚本模块中。`steps` 按顺序执行，`rubric` 留在你手里作为判定标准。
@@ -46,11 +46,11 @@ description: 在需要准备或修改本包的演练场配置与目标、运行�
 运行环境检查（或传 `--json` 运行项目的 `doctor` 任务）：
 
 ```sh
-dsh-wpp doctor --config <path> --json
+pnpm exec dsh-wpp doctor --config <path> --json
 ```
 
 - `doctor` 检查 Node、`runtime.containerCommand`、宿主 `dsh --version` 和工作实例镜像。加载到配置时，`config` 检查还会校验场景文件和种子引用（`profile.packages`、`assets`、`mounts.source`、`${VAR}`）。
-- `image` 失败时：运行 `dsh-wpp image build --json`，再重跑 `doctor`。
+- `image` 失败时：把 `pnpm exec dsh-wpp image build --json` 作为后台任务运行并轮询，因为首次构建要下载系统包和 npm 包，可能耗时很久。构建进度实时写到标准错误；构建以退出码 0 结束后再运行 `doctor`，需要更长时间时用 `--timeout <seconds>` 提高默认的 30 分钟上限。
 - `config` 失败时：缺少插件安装包文件就运行项目的构建或打包命令，否则修复指定的配置条目或 `${VAR}` 变量（需要具体取值时询问用户）。
 - 临时界面验证和场景运行使用当前环境中可用的浏览器工具：能在独立会话里操作页面并截取图片。检查需要时再读取页面结构或观察网络请求。
 - 环境没有可用的浏览器工具时，告知用户并改为交付手动预览。
@@ -62,17 +62,17 @@ dsh-wpp doctor --config <path> --json
 场景运行：
 
 ```sh
-dsh-wpp prepare --target <name> --scenario <id> --config <path> --json
+pnpm exec dsh-wpp prepare --target <name> --scenario <id> --config <path> --json
 ```
 
 临时界面验证或手动预览：
 
 ```sh
-dsh-wpp prepare --target <name> --config <path> --json
+pnpm exec dsh-wpp prepare --target <name> --config <path> --json
 ```
 
 - 记下 `slug`、`url`、`stateFile` 和 `scenarioFile`（取自 `data`，运行器额外打印多行时读取其中的 JSON 行）。
-- 使用项目现成的脚本或任务时，传入相同的 `--target`、`--scenario` 和 `--json` 选项，并遵循该运行器的参数转发约定。
+- 使用项目现成的脚本或任务时，传入相同的 `--target`、`--scenario` 和 `--json` 选项，并遵循该运行器的参数转发约定。不要多插一层 `--` 分隔符：它会原样传给 `dsh-wpp` 并以 `USAGE` 报错。
 - 工作实例已存在时，先收集需要的证据，再给同一条命令加 `--reset` 重跑。它会把旧目录归档到 `<stateDir>/archive/<slug>/<timestamp>/`，状态写为 `status: "stopped"` 和 `archivedAt`。
 - `slug` 属于另一个 `configFile` 时，为每份配置设置各自的 `runtime.stateDir`。
 - 读取 `warnings`。空列表只是尽力收集的结果；当页面面板报错（如 `Refresh failed`）时，检查 HTTP 响应和容器日志以确认 `profile.patch` 是否生效。
@@ -99,32 +99,32 @@ dsh-wpp prepare --target <name> --config <path> --json
 场景工作实例：
 
 ```sh
-dsh-wpp stop --target <name> --scenario <id> --config <path>
+pnpm exec dsh-wpp stop --target <name> --scenario <id> --config <path>
 ```
 
 不带场景的工作实例（只停该目标不带场景的实例）：
 
 ```sh
-dsh-wpp stop --target <name> --config <path>
+pnpm exec dsh-wpp stop --target <name> --config <path>
 ```
 
 `stateDir` 下的全部实例（共用 `stateDir` 的配置共享这份列表）：
 
 ```sh
-dsh-wpp stop --all --config <path>
+pnpm exec dsh-wpp stop --all --config <path>
 ```
 
 - 手动预览保持运行直到用户要求停止，并在回复里附上对应的 `stop` 命令。
 - `stop` 保留磁盘文件。回收磁盘时，两个选项只传其中一个：
 
 ```sh
-dsh-wpp clean --stopped --config <path>
-dsh-wpp clean --archived --config <path>
+pnpm exec dsh-wpp clean --stopped --config <path>
+pnpm exec dsh-wpp clean --archived --config <path>
 ```
 
 `clean --stopped` 删除 `stopped` 和 `failed` 工作实例目录（保留锁文件和运行中的实例）；`clean --archived` 删除归档桶目录。
 
-完成条件：`stop` 退出码为 0 且 `dsh-wpp list --config <path> --json` 显示目标实例均为 `status: "stopped"`，或手动预览仍在运行且已把停止说明交给用户。
+完成条件：`stop` 退出码为 0 且 `pnpm exec dsh-wpp list --config <path> --json` 显示目标实例均为 `status: "stopped"`，或手动预览仍在运行且已把停止说明交给用户。
 
 <a id="evidence"></a>
 ## 取证与判定

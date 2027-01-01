@@ -356,7 +356,43 @@ describe("runCommand", () => {
       'process.stdout.write("out"); process.stderr.write("err"); process.exit(3);',
     ]);
 
-    expect(result).toEqual({ ok: false, status: 3, stdout: "out", stderr: "err" });
+    expect(result).toEqual({
+      ok: false,
+      status: 3,
+      stdout: "out",
+      stderr: "err",
+      timedOut: false,
+    });
+  });
+
+  it("streams stdout and stderr chunks while the command is still running", async () => {
+    const chunks: string[] = [];
+    const arrivals: number[] = [];
+    const result = await runCommand(
+      [
+        process.execPath,
+        "-e",
+        'process.stdout.write("first\\n"); process.stderr.write("second\\n"); setTimeout(() => process.stdout.write("third\\n"), 1500);',
+      ],
+      10_000,
+      {
+        onOutput: (chunk) => {
+          chunks.push(chunk);
+          arrivals.push(Date.now());
+        },
+      },
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.stdout).toContain("first");
+    expect(result.stdout).toContain("third");
+    expect(result.stderr).toContain("second");
+    const streamed = chunks.join("");
+    expect(streamed).toContain("first");
+    expect(streamed).toContain("second");
+    expect(streamed).toContain("third");
+    // Chunks arrive as the child writes them instead of being batched when it exits.
+    expect((arrivals.at(-1) ?? 0) - (arrivals[0] ?? 0)).toBeGreaterThan(1000);
   });
 
   it("reports a missing binary as a failure instead of throwing", async () => {
@@ -392,6 +428,7 @@ describe("runCommand", () => {
 
     expect(result.ok).toBe(false);
     expect(result.status).not.toBe(0);
+    expect(result.timedOut).toBe(true);
     expect(result.stderr).toMatch(/timed out/i);
     expect(Date.now() - start).toBeLessThan(3000);
   });
@@ -409,6 +446,7 @@ describe("runCommand", () => {
 
     expect(result.ok).toBe(false);
     expect(result.status).not.toBe(0);
+    expect(result.timedOut).toBe(true);
     expect(result.stderr).toMatch(/timed out/i);
     expect(Date.now() - start).toBeLessThan(3000);
   });

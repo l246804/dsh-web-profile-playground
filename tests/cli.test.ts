@@ -66,6 +66,14 @@ function writeFakeBinaries(dir: string): string {
 const args = process.argv.slice(2);
 if (args[0] === "--version") { console.log("Docker version 99.0.0"); process.exit(0); }
 if (args[0] === "image" && args[1] === "inspect") process.exit(0);
+if (args[0] === "build") {
+  require("node:fs").appendFileSync(${JSON.stringify(join(bin, "docker-build-invocations"))}, args.join(" ") + "\\n");
+  console.error("fake docker build: step 1");
+  console.log("fake docker build: step 2");
+  const sleep = Number(process.env.FAKE_DOCKER_BUILD_SLEEP_SECONDS || "0");
+  if (sleep > 0) setTimeout(() => { console.error("fake docker build: step 3"); process.exit(0); }, sleep * 1000);
+  else process.exit(0);
+}
 if (args[0] === "run") {
   const at = args.indexOf("--entrypoint");
   const ep = at >= 0 ? args[at + 1] : undefined;
@@ -96,7 +104,8 @@ if (args[0] === "run") {
 }
 if (args[0] === "logs") { console.log("noise"); console.log("dsh web: http://10.0.0.5:8080/?token=abc"); process.exit(0); }
 if (args[0] === "inspect") { console.log("true"); process.exit(0); }
-process.exit(0);
+// A sleeping build stays alive until its timer fires; every other command exits here.
+if (args[0] !== "build") process.exit(0);
 `,
   );
   writeExecutable(
@@ -688,5 +697,66 @@ describe("cli --json contract end to end", () => {
     const checks = (parsed.data as { checks: Array<{ name: string; ok: boolean; detail: string }> })
       .checks;
     expect(checks.find((check) => check.name === "config")?.detail).toBe("ok");
+  }, 30_000);
+});
+
+describe("image build", () => {
+  it("streams build progress to stderr and keeps stdout to one JSON line", async () => {
+    const dir = tempDir();
+    const bin = writeFakeBinaries(dir);
+    const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` };
+
+    const result = await runCli(dir, env, ["image", "build", "--json"]);
+
+    expect(result.status).toBe(0);
+    const parsed = oneJson(result.stdout);
+    expect(parsed.ok).toBe(true);
+    expect(parsed.command).toBe("image build");
+    expect((parsed.data as { image: string }).image).toContain(":0.4.0-");
+    expect(result.stderr).toContain("fake docker build: step 1");
+    expect(result.stderr).toContain("fake docker build: step 2");
+    expect(readFileSync(join(bin, "docker-build-invocations"), "utf8")).toContain(
+      "build --build-arg DSH_VERSION=0.4.0",
+    );
+  }, 20_000);
+
+  it("exits 2 with ENVIRONMENT and the timeout prefix when the build outlives --timeout", async () => {
+    const dir = tempDir();
+    const bin = writeFakeBinaries(dir);
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      PATH: `${bin}:${process.env.PATH ?? ""}`,
+      FAKE_DOCKER_BUILD_SLEEP_SECONDS: "5",
+    };
+
+    const start = Date.now();
+    const result = await runCli(dir, env, ["image", "build", "--timeout", "1", "--json"]);
+
+    expect(result.status).toBe(2);
+    expect(Date.now() - start).toBeLessThan(4500);
+    const parsed = oneJson(result.stdout);
+    expect(parsed.ok).toBe(false);
+    expect(parsed.command).toBe("image build");
+    const error = parsed.error as { code: string; message: string };
+    expect(error.code).toBe("ENVIRONMENT");
+    expect(error.message.startsWith("image build timed out after 1s")).toBe(true);
+    expect(result.stderr).toContain("fake docker build: step 1");
+  }, 30_000);
+
+  it("rejects --timeout values outside 1..86400 with USAGE without running the build", async () => {
+    const dir = tempDir();
+    const bin = writeFakeBinaries(dir);
+    const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` };
+
+    for (const value of ["0", "abc", "86401"]) {
+      const result = await runCli(dir, env, ["image", "build", "--timeout", value, "--json"]);
+      expect(result.status).toBe(1);
+      const parsed = oneJson(result.stdout);
+      expect(parsed.ok).toBe(false);
+      const error = parsed.error as { code: string; message: string };
+      expect(error.code).toBe("USAGE");
+      expect(error.message).toBe(`--timeout must be an integer between 1 and 86400: ${value}`);
+    }
+    expect(existsSync(join(bin, "docker-build-invocations"))).toBe(false);
   }, 30_000);
 });

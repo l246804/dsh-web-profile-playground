@@ -5,6 +5,7 @@
 ## 配置查找与格式
 
 - 配置不在当前工作目录时，在子命令后传 `--config <path>`，除非项目现成的任务或脚本已经提供它。
+- 选项直接写在子命令后面；多插一层 `--` 分隔符会被原样转给 `dsh-wpp` 并以 `USAGE` 报错。
 - 不传 `--config` 时，CLI 只在当前工作目录查找 `playground.config`。
 - 配置和场景按技能中的说明写成脚本模块；`CONFIG` 报错会列出支持的脚本扩展名。
 - 校验会拒绝未知字段、非脚本后缀的场景匹配、重叠的 `files`/`assets` 目标路径、重复的挂载目标和未设置的 `${VAR}` 变量。
@@ -16,7 +17,7 @@
 | --- | --- |
 | `dsh-wpp skill [--zh] [--json]` | 打印随包技能路径；`--zh` 选择 `SKILL.zh.md`。 |
 | `dsh-wpp doctor [--config <path>] [--json]` | 检查 Node、容器命令行、宿主 `dsh`、镜像和配置种子。 |
-| `dsh-wpp image build [--config <path>] [--json]` | 按宿主 `dsh --version` 构建工作实例镜像。 |
+| `dsh-wpp image build [--timeout <seconds>] [--config <path>] [--json]` | 按宿主 `dsh --version` 构建工作实例镜像。构建进度实时写到标准错误，带 `--json` 时也一样。默认 30 分钟后超时，可用 `--timeout <seconds>` 覆盖时限。 |
 | `dsh-wpp list --config <path> [--json]` | 列出匹配的场景和工作实例及其状态、网址和宿主路径。 |
 | `dsh-wpp prepare --target <name> [--scenario <id>] [--reset] [--port <n>] --config <path> [--json]` | 启动工作实例并返回标识、网址、宿主路径和警告。 |
 | `dsh-wpp stop (--target <name> [--scenario <id>] \| --all) --config <path> [--json]` | 停止容器并保留磁盘文件。 |

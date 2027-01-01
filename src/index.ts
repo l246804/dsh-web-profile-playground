@@ -27,7 +27,14 @@ export {
 export type { ContainerSpec } from "./container.ts";
 export { cleanWorkers, prepareWorker, stopWorker, validateTargetSeed } from "./prepare.ts";
 export type { PreparedWorker, PrepareWorkerOptions, ValidatedSeed } from "./prepare.ts";
-export { buildImage, currentImageTag, imageProblems, imageTag } from "./image.ts";
+export {
+  buildImage,
+  currentImageTag,
+  DEFAULT_IMAGE_BUILD_TIMEOUT_SECONDS,
+  imageProblems,
+  imageTag,
+} from "./image.ts";
+export type { BuildImageOptions } from "./image.ts";
 export {
   listArchivedWorkers,
   listWorkerStates,

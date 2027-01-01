@@ -135,7 +135,7 @@ export default defineConfig({
 在项目根目录执行：
 
 ```sh
-# Build the worker image for your host dsh version (re-run after upgrading dsh)
+# Build the worker image for your host dsh version (the first build downloads packages and can take several minutes; re-run after upgrading dsh)
 pnpm exec dsh-wpp image build
 
 # Check environment, image and config seed readiness
@@ -376,7 +376,7 @@ npx skills add l246804/dsh-web-profile-playground --skill dsh-web-profile-playgr
 | 命令 | 必填参数 | 可选参数 | 作用 | `data` 内容 |
 | --- | --- | --- | --- | --- |
 | `doctor` | — | `--config` | 检查 Node（`engines.node`）、容器命令行、宿主 `dsh --version` 和镜像就绪状态；找到或加载到配置文件时额外检查 `config` 项：加载全部匹配场景，并静态校验每个目标与场景种子（含合并场景后）的 `profile.packages` 文件、`assets` 源、`mounts.source` 和 `env` 中的 `${VAR}` 是否就绪，不启动容器、不写工作目录。没有配置时用 `["docker"]` 运行。容器命令和 `dsh --version` 都成功后再执行 `image` 检查。 | `{ checks: [{ name, ok, detail }] }` |
-| `image build` | — | `--config` | 按宿主 `dsh --version` 构建镜像 `dsh-web-profile-playground:<host-dsh-version>-<arch>`。不需要配置文件即可运行。 | `{ image }` |
+| `image build` | — | `--timeout <seconds>`、`--config` | 按宿主 `dsh --version` 构建镜像 `dsh-web-profile-playground:<host-dsh-version>-<arch>`。不需要配置文件即可运行。构建输出实时写到标准错误，带 `--json` 时也一样，标准输出仍是一行 JSON。`--timeout` 默认 30 分钟（首次构建要下载系统包和 npm 包，可能耗时很久）；构建超过时限时以 `ENVIRONMENT` 失败，`error.message` 以 `image build timed out after <n>s` 开头。 | `{ image }` |
 | `skill` | — | `--zh`、`--json` | 打印随包技能路径（默认 `SKILL.md`，加 `--zh` 为 `SKILL.zh.md`），默认输出纯文本，加 `--json` 输出 `{ path }`。不需要配置文件或容器运行时。 | `{ path }` |
 | `list` | — | `--config` | 列出匹配到的场景和 `workers/` 下记录的工作实例。配置的目标列表在配置文件 `targets` 里查看。 | `{ scenarios: [{ id, file, targets }], workers: [...] }` |
 | `prepare` | `--target <name>` | `--scenario <id>`、`--reset`、`--port <1-65535>`、`--config` | 校验种子配置、启动工作实例，最长等待 120 秒直到 HTTP 可访问。临时界面检查或手动预览省略 `--scenario`。重建已存在的实例需加 `--reset`：它先停止旧容器，再把旧目录归档到 `<stateDir>/archive/<slug>/<timestamp>/`。同一 `slug` 已属于另一个配置文件时报 `USAGE`，需要给两份配置改用不同的 `stateDir`。 | 见下方 `prepare` 字段表 |

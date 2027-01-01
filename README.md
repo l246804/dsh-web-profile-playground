@@ -135,7 +135,7 @@ Declare only the `targets` and `scenarios` you need: the two targets above are e
 Run in your project root:
 
 ```sh
-# Build the worker image for your host dsh version (re-run after upgrading dsh)
+# Build the worker image for your host dsh version (the first build downloads packages and can take several minutes; re-run after upgrading dsh)
 pnpm exec dsh-wpp image build
 
 # Check environment, image and config seed readiness
@@ -376,7 +376,7 @@ The playground writes its isolation baseline to the global layer `$DSH_HOME/cord
 | Command | Required | Optional | What it does | `data` on success |
 | --- | --- | --- | --- | --- |
 | `doctor` | — | `--config` | Checks Node (`engines.node`), container CLI, host `dsh --version` and image readiness; when it finds or loads a config file it adds a `config` check that loads every matched scenario and statically verifies each target and scenario seed (including merged scenario seeds) for existing `profile.packages` files, existing `assets` sources and `mounts.source`, and set `${VAR}` variables in `env`, without starting containers or writing the working directory. Runs without a config using `["docker"]`. The `image` check runs once container CLI and `dsh --version` succeed. | `{ checks: [{ name, ok, detail }] }` |
-| `image build` | — | `--config` | Builds image `dsh-web-profile-playground:<host-dsh-version>-<arch>` for host `dsh --version`. Runs without a config. | `{ image }` |
+| `image build` | — | `--timeout <seconds>`, `--config` | Builds image `dsh-web-profile-playground:<host-dsh-version>-<arch>` for host `dsh --version`. Runs without a config. Build output streams to stderr, with `--json` too, so stdout stays one JSON line. `--timeout` defaults to 30 minutes (a first build downloads system and npm packages and can take many minutes); a build that runs past the limit fails with `ENVIRONMENT` and an `error.message` starting `image build timed out after <n>s`. | `{ image }` |
 | `skill` | — | `--zh`, `--json` | Prints the bundled skill path (`SKILL.md` by default, `SKILL.zh.md` with `--zh`) as plain text, or `{ path }` with `--json`. Runs without config or a container runtime. | `{ path }` |
 | `list` | — | `--config` | Lists matched scenarios and workers recorded under `workers/`. Read `targets` in the config file for configured targets. | `{ scenarios: [{ id, file, targets }], workers: [...] }` |
 | `prepare` | `--target <name>` | `--scenario <id>`, `--reset`, `--port <1-65535>`, `--config` | Validates seeds, starts a worker and waits up to 120s for HTTP. Omit `--scenario` for ad-hoc UI checks or manual preview. Rebuilding an existing worker needs `--reset`, which stops the old container first and archives the old directory under `<stateDir>/archive/<slug>/<timestamp>/`. When a `slug` already belongs to another config file, the command fails with `USAGE` and the two configs need separate `stateDir` values. | See `prepare` fields below |

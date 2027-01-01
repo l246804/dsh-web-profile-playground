@@ -5,6 +5,7 @@ This file is on-demand reference for `dsh-web-profile-playground/SKILL.md`. Use 
 ## Config lookup and format
 
 - Pass `--config <path>` after the subcommand when the config is outside the working directory, unless an existing project task or script already supplies it.
+- Put options directly after the subcommand; an extra `--` separator is forwarded to `dsh-wpp` literally and fails with `USAGE`.
 - Without `--config`, the CLI looks only for `playground.config` in the current working directory.
 - Write configs and scenarios as script modules with the default exports described in the skill. The `CONFIG` error message lists accepted script extensions.
 - Validation rejects unknown fields, non-script scenario matches, overlapping `files`/`assets` destinations, duplicate mount targets and unset `${VAR}` variables.
@@ -16,7 +17,7 @@ This file is on-demand reference for `dsh-web-profile-playground/SKILL.md`. Use 
 | --- | --- |
 | `dsh-wpp skill [--zh] [--json]` | Print the bundled skill path; `--zh` selects `SKILL.zh.md`. |
 | `dsh-wpp doctor [--config <path>] [--json]` | Check Node, the container CLI, host `dsh`, the image and config seed checks. |
-| `dsh-wpp image build [--config <path>] [--json]` | Build the worker image matching host `dsh --version`. |
+| `dsh-wpp image build [--timeout <seconds>] [--config <path>] [--json]` | Build the worker image matching host `dsh --version`. Progress streams to stderr, with `--json` too. The build times out after 30 minutes by default; `--timeout <seconds>` overrides the limit. |
 | `dsh-wpp list --config <path> [--json]` | List matched scenarios and workers with status, URL and host paths. |
 | `dsh-wpp prepare --target <name> [--scenario <id>] [--reset] [--port <n>] --config <path> [--json]` | Start a worker and return its identifiers, URL, host paths and warnings. |
 | `dsh-wpp stop (--target <name> [--scenario <id>] \| --all) --config <path> [--json]` | Stop containers and keep disk files. |

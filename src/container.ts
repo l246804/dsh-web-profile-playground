@@ -199,27 +199,44 @@ export interface CommandResult {
   status: number;
   stdout: string;
   stderr: string;
+  timedOut: boolean;
+}
+
+/** Streaming hooks for runCommand. `onOutput` receives stdout and stderr chunks as they arrive. */
+export interface RunCommandOptions {
+  onOutput?: (chunk: string) => void;
 }
 
 const MAX_BUFFER = 32 * 1024 * 1024;
 
 /**
  * Run a container CLI and report its result. Timeouts kill with SIGKILL so a child
- * that traps SIGTERM and exits 0 never looks like a successful run.
+ * that traps SIGTERM and exits 0 never looks like a successful run. With `onOutput`,
+ * chunks stream to the caller while the full output stays buffered in the result.
  */
 export async function runCommand(
   argv: readonly string[],
   timeoutMs = 30_000,
+  options: RunCommandOptions = {},
 ): Promise<CommandResult> {
   const [command, ...args] = argv;
   if (command === undefined) throw new Error("runCommand needs a command to run");
-  const result = await execa(command, args, {
+  const subprocess = execa(command, args, {
     timeout: timeoutMs,
     killSignal: "SIGKILL",
     reject: false,
     maxBuffer: MAX_BUFFER,
     stdin: "ignore",
   });
+  const { onOutput } = options;
+  if (onOutput !== undefined) {
+    for (const stream of [subprocess.stdout, subprocess.stderr]) {
+      if (stream === null) continue;
+      stream.setEncoding("utf8");
+      stream.on("data", onOutput);
+    }
+  }
+  const result = await subprocess;
   const timedOut = result.timedOut === true || result.isTerminated === true;
   const stderrParts: string[] = [];
   if (result.stderr) stderrParts.push(result.stderr);
@@ -235,5 +252,6 @@ export async function runCommand(
     status,
     stdout: result.stdout ?? "",
     stderr: stderrParts.join("\n"),
+    timedOut,
   };
 }

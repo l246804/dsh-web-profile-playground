@@ -4,7 +4,12 @@ import { Command, CommanderError } from "commander";
 import { loadPlaygroundConfig, type ResolvedPlaygroundConfig } from "./config.ts";
 import { DEFAULT_CONTAINER_COMMAND, runCommand } from "./container.ts";
 import { PlaygroundError, UsageError } from "./errors.ts";
-import { buildImage, dshVersion, imageProblems } from "./image.ts";
+import {
+  buildImage,
+  DEFAULT_IMAGE_BUILD_TIMEOUT_SECONDS,
+  dshVersion,
+  imageProblems,
+} from "./image.ts";
 import {
   CLI_BIN_NAME,
   NODE_ENGINE_RANGE,
@@ -188,13 +193,29 @@ function buildProgram(): Command {
   const imageCmd = configureCommand(new Command("image").description("Worker image commands"));
   imageCmd.addCommand(
     withCommonOptions(
-      configureCommand(new Command("build").description("Build the worker image")),
+      configureCommand(
+        new Command("build")
+          .description("Build the worker image")
+          .option(
+            "--timeout <seconds>",
+            `Build time limit in seconds (default: ${DEFAULT_IMAGE_BUILD_TIMEOUT_SECONDS})`,
+          ),
+      ),
     ).action(
       runSafely("image build", async (opts) => {
+        const timeoutSeconds = parseIntegerOption(
+          "--timeout",
+          typeof opts.timeout === "string" ? opts.timeout : undefined,
+          1,
+          86400,
+        );
         const config = await readConfig(opts, { optional: true });
         const command =
           config !== null ? config.runtime.containerCommand : [...DEFAULT_CONTAINER_COMMAND];
-        const tag = await buildImage(command);
+        const tag = await buildImage(command, {
+          ...(timeoutSeconds === undefined ? {} : { timeoutSeconds }),
+          onOutput: (chunk) => process.stderr.write(chunk),
+        });
         if (opts.json === true)
           printJson({ ok: true, command: "image build", data: { image: tag } });
         else console.log(tag);
@@ -255,7 +276,12 @@ function buildProgram(): Command {
         const config = await readConfig(opts);
         const target = opts.target as string;
         const scenarioId = typeof opts.scenario === "string" ? opts.scenario : undefined;
-        const hostPort = parsePort(typeof opts.port === "string" ? opts.port : undefined);
+        const hostPort = parseIntegerOption(
+          "--port",
+          typeof opts.port === "string" ? opts.port : undefined,
+          1,
+          65535,
+        );
         const scenario = scenarioId ? await loadScenarioById(config, scenarioId) : null;
         const result = await prepareWorker({
           config,
@@ -419,16 +445,19 @@ function checkNodeVersion(): Check {
   };
 }
 
-function parsePort(value: string | undefined): number | undefined {
+/** Parse a numeric option at the CLI boundary, rejecting anything outside the accepted range. */
+function parseIntegerOption(
+  flag: string,
+  value: string | undefined,
+  min: number,
+  max: number,
+): number | undefined {
   if (value === undefined) return undefined;
-  if (!/^\d+$/.test(value)) {
-    throw new UsageError(`--port must be an integer between 1 and 65535: ${value}`);
-  }
-  const port = Number(value);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new UsageError(`--port must be an integer between 1 and 65535: ${value}`);
-  }
-  return port;
+  const message = `${flag} must be an integer between ${min} and ${max}: ${value}`;
+  if (!/^\d+$/.test(value)) throw new UsageError(message);
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < min || parsed > max) throw new UsageError(message);
+  return parsed;
 }
 
 async function main(argv: string[]): Promise<void> {

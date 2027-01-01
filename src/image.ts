@@ -6,6 +6,21 @@ import { CLI_BIN_NAME } from "./package-meta.ts";
 
 const IMAGE_REPOSITORY = CLI_BIN_NAME;
 
+/**
+ * Default image build limit. A first build downloads system packages and npm packages
+ * inside the build container, which takes many minutes on a cold cache.
+ */
+export const DEFAULT_IMAGE_BUILD_TIMEOUT_SECONDS = 1800;
+
+export interface BuildImageOptions {
+  /** Host dsh version to build for; defaults to the host's `dsh --version`. */
+  version?: string;
+  /** Build time limit in seconds; defaults to DEFAULT_IMAGE_BUILD_TIMEOUT_SECONDS. */
+  timeoutSeconds?: number;
+  /** Receives build output chunks as they arrive. */
+  onOutput?: (chunk: string) => void;
+}
+
 /** Docker's architecture names, kept aligned with process.arch for local builds. */
 function hostArch(): "amd64" | "arm64" {
   if (process.arch === "x64") return "amd64";
@@ -71,9 +86,13 @@ export async function imageProblems(containerCommand: string[], version = ""): P
   return [];
 }
 
-export async function buildImage(containerCommand: string[], version = ""): Promise<string> {
-  const resolvedVersion = version || (await dshVersion());
+export async function buildImage(
+  containerCommand: string[],
+  options: BuildImageOptions = {},
+): Promise<string> {
+  const resolvedVersion = options.version || (await dshVersion());
   const tag = imageTag(resolvedVersion);
+  const timeoutSeconds = options.timeoutSeconds ?? DEFAULT_IMAGE_BUILD_TIMEOUT_SECONDS;
   const result = await runCommand(
     [
       ...containerCommand,
@@ -84,8 +103,14 @@ export async function buildImage(containerCommand: string[], version = ""): Prom
       tag,
       fileURLToPath(new URL("../docker", import.meta.url)),
     ],
-    600_000,
+    timeoutSeconds * 1000,
+    { onOutput: options.onOutput },
   );
+  if (result.timedOut) {
+    throw new EnvironmentError(
+      `image build timed out after ${timeoutSeconds}s: ${result.stderr || result.stdout}`,
+    );
+  }
   if (!result.ok) {
     throw new EnvironmentError(
       `image build failed with status ${result.status}: ${result.stderr || result.stdout}`,
