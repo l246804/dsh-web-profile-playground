@@ -153,8 +153,9 @@ pnpm exec dsh-wpp stop --target manual --config playground/playground.config.ts
 
 Things to know for everyday use:
 
-- Set `DEEPSEEK_API_KEY` first when you want model conversations (`export DEEPSEEK_API_KEY=...` or write it into `playground/.env`). The config reads host environment variables when it loads, so `prepare` again after setting the key. Pure UI clicks need no key.
-- Rebuilding an existing worker needs `--reset`, which archives the old directory under `<stateDir>/archive/<slug>/<timestamp>/`. Add `playground/.dsh-playground/` and `playground/.env` to your project's `.gitignore`.
+- Set `DEEPSEEK_API_KEY` first when you want model conversations (`export DEEPSEEK_API_KEY=...` or write it into `playground/.env`). The config reads host environment variables when it loads, so rerun `prepare --reset` after setting the key. Pure UI clicks need no key.
+- Rebuilding an existing worker needs `--reset`, which archives the old directory under `<stateDir>/archive/<slug>/<timestamp>/`. Use `prepare --reuse` to return the URL of a healthy running manual worker without restarting or re-seeding it. Without `--reuse` or `--reset`, an existing worker fails with `USAGE`. Config, seed and environment changes need `--reset` because reuse keeps the old worker. Add `playground/.dsh-playground/` and `playground/.env` to your project's `.gitignore`.
+- When `--reuse` and `--reset` are passed together, `--reset` wins and the response includes a warning in `warnings`. `--reuse` applies only to manual runs without `--scenario`.
 - Without `--config`, the CLI looks only in the current working directory for a script module named `playground.config`, and searches neither parent directories nor subdirectories. When the config lives under `playground/`, pass `--config playground/playground.config.ts` or use the `package.json` scripts in the next section.
 
 ### 3. Wrap start and stop in project scripts
@@ -195,6 +196,7 @@ You can also pin frequent targets in shortcut scripts so `--target` is written o
 {
   "scripts": {
     "playground:manual": "dsh-wpp prepare --target manual --config playground/playground.config.ts",
+    "playground:open": "dsh-wpp prepare --target manual --reuse --config playground/playground.config.ts",
     "playground:manual:stop": "dsh-wpp stop --target manual --config playground/playground.config.ts",
     "playground:agent": "dsh-wpp prepare --target agent --config playground/playground.config.ts",
     "playground:agent:stop": "dsh-wpp stop --target agent --config playground/playground.config.ts",
@@ -202,6 +204,8 @@ You can also pin frequent targets in shortcut scripts so `--target` is written o
   }
 }
 ```
+
+`playground:open` reuses a healthy running manual worker and prints its URL again. Pass `--reset` when you need to rebuild, for example `pnpm run playground:open --reset`; `--reset` takes precedence over `--reuse`.
 
 Keep the general `playground:prepare` and `playground:stop` scripts free of `--target` so callers pass it per run. When calling a shortcut script, do not pass a different `--target` expecting to override the pinned one in every runner.
 
@@ -379,7 +383,7 @@ The playground writes its isolation baseline to the global layer `$DSH_HOME/cord
 | `image build` | — | `--timeout <seconds>`, `--config` | Builds image `dsh-web-profile-playground:<host-dsh-version>-<arch>` for host `dsh --version`. Runs without a config. Build output streams to stderr, with `--json` too, so stdout stays one JSON line. `--timeout` defaults to 30 minutes (a first build downloads system and npm packages and can take many minutes); a build that runs past the limit fails with `ENVIRONMENT` and an `error.message` starting `image build timed out after <n>s`. | `{ image }` |
 | `skill` | — | `--zh`, `--json` | Prints the bundled skill path (`SKILL.md` by default, `SKILL.zh.md` with `--zh`) as plain text, or `{ path }` with `--json`. Runs without config or a container runtime. | `{ path }` |
 | `list` | — | `--config` | Lists matched scenarios and workers recorded under `workers/`. Read `targets` in the config file for configured targets. | `{ scenarios: [{ id, file, targets }], workers: [...] }` |
-| `prepare` | `--target <name>` | `--scenario <id>`, `--reset`, `--port <1-65535>`, `--config` | Validates seeds, starts a worker and waits up to 120s for HTTP. Omit `--scenario` for ad-hoc UI checks or manual preview. Rebuilding an existing worker needs `--reset`, which stops the old container first and archives the old directory under `<stateDir>/archive/<slug>/<timestamp>/`. When a `slug` already belongs to another config file, the command fails with `USAGE` and the two configs need separate `stateDir` values. | See `prepare` fields below |
+| `prepare` | `--target <name>` | `--scenario <id>`, `--reuse`, `--reset`, `--port <1-65535>`, `--config` | Validates seeds, starts a worker and waits up to 120s for HTTP. Omit `--scenario` for ad-hoc UI checks or manual preview. With `--reuse`, a running manual worker whose container is running and whose recorded URL answers HTTP is returned with the same URL, without restarting or re-seeding it; `--reuse` applies only without `--scenario` and fails with `USAGE` when the worker is not reusable or `--port` differs from its URL port. Rebuilding an existing worker needs `--reset`, which stops the old container first and archives the old directory under `<stateDir>/archive/<slug>/<timestamp>/`; when `--reuse` and `--reset` are passed together, `--reset` wins and a warning is added to `warnings`. When a `slug` already belongs to another config file, the command fails with `USAGE` and the two configs need separate `stateDir` values. | See `prepare` fields below |
 | `stop` | `--target <name>` or `--all` | `--scenario <id>`, `--config` | Stops and removes containers, marks them `stopped` and keeps files on disk; repeat calls succeed. Without `--scenario`, `--target` stops only the target's scenario-less worker. `--all` stops every worker under `workers/` (configs sharing `stateDir` share `--all`), continues past individual failures and exits with the first error afterwards; its `--json` failure carries the workers it did stop in `data.stopped`. | `{ stopped: [...] }` |
 | `clean` | `--archived` or `--stopped` | `--config` | `--archived` deletes each `<slug>` archive bucket directory under `<stateDir>/archive/` and returns their paths in `removed`; `--stopped` removes worker directories under `workers/` whose status is `stopped` or `failed`, skips `running` and `preparing` workers and corrupt `state.json` files, and keeps lock files under `.locks/`. Pass exactly one of the two flags. | `{ removed: string[] }` |
 
@@ -397,7 +401,7 @@ Read `error.code` to choose how to handle a failure, and read `error.message` fo
 
 | `error.code` | Exit | Stage and next step |
 | --- | --- | --- |
-| `USAGE` | 1 | Command arguments failed parsing or the loaded config rejected the request (bad flag/value, missing `--target`, unknown target, disallowed scenario, existing worker without `--reset`, a `slug` that already belongs to another config file, busy lock, or a bad `stop`/`clean` flag combination). `error.message` names the reason and lists valid targets when relevant; fix the arguments or confirm the target with the user. |
+| `USAGE` | 1 | Command arguments failed parsing or the loaded config rejected the request (bad flag/value, missing `--target`, unknown target, disallowed scenario, existing worker without `--reuse` or `--reset`, unavailable reuse such as `--reuse` with `--scenario`, a stopped or unresponsive worker, or a mismatched `--port`, a `slug` that already belongs to another config file, busy lock, or a bad `stop`/`clean` flag combination). `error.message` names the reason and lists valid targets when relevant; fix the arguments or confirm the target with the user. |
 | `CONFIG` | 1 | Config or scenario script module or `state.json` failed loading or validation, a seed reference (package tarball, asset, mount source or `${VAR}`) could not resolve, or the `config` check of `doctor` failed. Fix the file or variable named in `error.message` (or ask the user); for corrupt `state.json`, follow the rule above. |
 | `ENVIRONMENT` | 2 | Container CLI, host `dsh --version`, worker image, profile setup or container stop failed. Run `doctor --json` to see which check failed; run `image build` when the image is missing or mismatched. |
 | `START_FAILED` | 2 | Container exited before printing a URL, or URL did not answer HTTP within the timeout. `web.log` holds startup-phase logs; for runtime errors read the page session or run the container CLI's `logs <containerName>`. |
@@ -418,7 +422,8 @@ Read `error.code` to choose how to handle a failure, and read `error.message` fo
 | `documents` | `string` | Host directory mounted at container `/dsh/documents`. |
 | `stateFile` | `string` | Host path of `state.json` (`web.log` sits in the same folder). |
 | `scenarioFile` | `string \| null` | Absolute scenario file path; `null` for runs without a scenario. |
-| `warnings` | `string[]` | Best-effort startup warnings from container logs. An empty list still needs in-page or session confirmation that `patch` applied. |
+| `reused` | `boolean` | `true` when the command returned an existing running manual worker through `--reuse`; `false` when it started or rebuilt a worker. |
+| `warnings` | `string[]` | Best-effort startup warnings from container logs, plus option precedence warnings such as `--reuse` with `--reset`. An empty list still needs in-page or session confirmation that `patch` applied. |
 | `archiveDir` | `string` | Present only when `--reset` archived an old worker directory. |
 
 <a id="examples"></a>
@@ -527,7 +532,7 @@ When the current agent environment has no such tool, or the browser fails to sta
 <details>
 <summary><strong>A worker already exists, or two configs sharing `stateDir` conflict</strong></summary>
 
-See [`prepare` and worker identity](#cli-contract). Rebuild an existing worker with `--reset`; if another `configFile` owns the slug, give each config its own `runtime.stateDir` instead of overwriting it.
+See [`prepare` and worker identity](#cli-contract). Reopen a running manual preview with `prepare --reuse`, or rebuild an existing worker with `--reset`; if another `configFile` owns the slug, give each config its own `runtime.stateDir` instead of overwriting it.
 
 </details>
 

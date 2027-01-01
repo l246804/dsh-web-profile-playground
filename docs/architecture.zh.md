@@ -19,7 +19,7 @@
 | `container` | `src/container.ts` | `CONTAINER_LAYOUT`、`CONTAINER_PORT`、`containerName`、`isLoopbackHost`、`containerSpec` 与 `dockerRunArgs` 的翻译（含 `publishHost`、`bindHost` 与镜像名之后的 `webArgs`），以及基于 `execa` 的 `runCommand`，带超时、超时后 `SIGKILL` 使捕获 `SIGTERM` 的子进程也不会被当作成功，32 MiB 缓冲上限，`timedOut` 结果标记，以及可选的 `onOutput` 回调：实时推送标准输出和标准错误的输出块，同时完整输出仍保留在结果里。 | 无 |
 | `image` | `src/image.ts` | 通过 `DSH_BIN` 查询宿主 `dsh` 版本、解析镜像 tag 与 `../docker` 构建上下文、`imageProblems` 探测、`buildImage` 和 `DEFAULT_IMAGE_BUILD_TIMEOUT_SECONDS`。 | `container`、`errors`、`package-meta` |
 | `worker` | `src/worker.ts` | `workerSlug`、`WorkerPaths`（`workers/<slug>` 目录树与 `.locks/<slug>.lock`）、带 zod 解析的 `state.json` 读取、经临时文件重命名原子写入 `state.json`、`listWorkerSlugs`、`listWorkerStates`、`listArchivedWorkers`、每工作实例的 SQLite 锁，以及状态迁移函数 `startWorker`、`markRunning`、`markFailed`、`markStopped` 和 `markArchived`。 | `container`、`errors` |
-| `prepare` | `src/prepare.ts` | 运行计划校验 `buildRunPlan` 与静态校验 `validateTargetSeed`、`prepareWorker`、`stopWorker` 与 `cleanWorkers`、文件预置 `seedWorkspace` 与 `seedProfile`（用 `yaml` 的 `stringify` 写 patch 层）、设置容器、URL 与 HTTP 就绪轮询、`extractStartupWarnings`、`archiveWorkerDir`（归档前用 `markArchived` 写入 `stopped` 与 `archivedAt`）。 | `config`（仅类型）、`container`、`errors`、`image`、`scenario`（仅类型）、`seed`、`worker` |
+| `prepare` | `src/prepare.ts` | 运行计划校验 `buildRunPlan` 与静态校验 `validateTargetSeed`、`prepareWorker`（含只读复用分支 `reuseWorker`）、`stopWorker` 与 `cleanWorkers`、文件预置 `seedWorkspace` 与 `seedProfile`（用 `yaml` 的 `stringify` 写 patch 层）、设置容器、URL 与 HTTP 就绪轮询、`extractStartupWarnings`、`archiveWorkerDir`（归档前用 `markArchived` 写入 `stopped` 与 `archivedAt`）。 | `config`（仅类型）、`container`、`errors`、`image`、`scenario`（仅类型）、`seed`、`worker` |
 | `skill` | `src/skill.ts` | 通过 `skillFilePath()` 返回随包 `SKILL.md` 或 `SKILL.zh.md` 的绝对路径。 | 无 |
 | `package-meta` | `src/package-meta.ts` | 读取 `src/` 或 `dist/` 旁的 `package.json`，取得 `PACKAGE_NAME`、`PACKAGE_VERSION`、`PACKAGE_DESCRIPTION`、`CLI_BIN_NAME` 和 `NODE_ENGINE_RANGE`；用 `semver` 检查 Node 引擎范围。 | 无 |
 | `errors` | `src/errors.ts` | 携带 `code`、`exitCode` 和可选 `data` 字段的 `PlaygroundError`，以及 `UsageError`、`ConfigError`、`ScenarioError`、`EnvironmentError` 和 `StartFailedError` 子类。 | 无 |
@@ -27,15 +27,18 @@
 <a id="prepare-lifecycle"></a>
 ## 准备生命周期
 
-`prepareWorker` 先校验并快照完整的运行计划，然后才停止容器或移动工作实例目录。启动阶段直接信任计划中的值。
+`prepareWorker` 先获取工作实例锁并检查已有工作实例。带 `--reuse` 且不带 `--reset` 时，健康运行中的实例不经过运行计划校验就直接返回；其余情况先校验并快照完整的运行计划，然后才停止容器或移动工作实例目录。启动阶段直接信任计划中的值。
 
 ```text
-buildRunPlan      目标存在吗？场景允许该目标吗？mergeSeeds + resolveSeedEnv？
-                  package、asset 和 mount 源是否存在？imageProblems 是否为空？
-findFreePort      省略 --port 时在 publicHost 上查找空闲端口
 acquireLock       <stateDir>/.locks/<slug>.lock，SQLite BEGIN IMMEDIATE
 readWorkerState   损坏的 state.json 在这里失败
                   同一 slug 已属于另一个 configFile 时在这里报 USAGE
+reuseWorker       仅 --reuse 且未加 --reset 时：核对 status 为 running、记录的 url 与 --port、
+                  docker inspect 确认容器运行、URL 在最多 5 秒内响应 HTTP；
+                  满足则直接返回 reused: true，不写 state.json、不重新 seed、不停容器
+buildRunPlan      目标存在吗？场景允许该目标吗？mergeSeeds + resolveSeedEnv？
+                  package、asset 和 mount 源是否存在？imageProblems 是否为空？
+findFreePort      省略 --port 时在 publicHost 上查找空闲端口
 stopContainer     对工作实例容器名执行 stop -t 10 与 rm -f
 archiveWorkerDir  仅 --reset 时执行：归档副本写为 stopped 并记录 archivedAt，
                   移到 archive/<slug>/<timestamp>
@@ -48,11 +51,11 @@ markRunning       把 state.json 写为 running 并记录宿主网址
 
 `prepare` 在加载场景之前先在 CLI 里校验 `--port`。`buildRunPlan` 调用 `validateTargetSeed`，相对 `configDir` 解析源路径、展开 `seed.env` 中的引用，并要求 `imageProblems` 为空。`validateTargetSeed` 与 `doctor` 的 `config` 检查共用同一套校验：目标存在、场景允许该目标、种子配置可合并且无冲突、`${VAR}` 可解析，以及每个 `profile.packages` 文件、`assets` 源和 `mounts.source` 存在。锁被占用时抛出 `UsageError`，消息中指明目标与场景，在 `stop` 时指明工作实例标识，此时不会操作任何容器或工作实例目录。
 
-已有状态文件或工作实例目录时，不带 `--reset` 的调用抛出 `UsageError`。同一 `slug` 的 `state.json` 里 `configFile` 与当前配置不同时，不论是否带 `--reset` 都先抛出 `UsageError`，要求两份配置各自使用不同的 `stateDir`。`--reset` 在 `stopContainer` 之后调用 `archiveWorkerDir`；`archiveWorkerDir` 先通过 `markArchived` 把工作实例状态的副本写为 `stopped` 并记录 `archivedAt`，再把 `<stateDir>/workers/<slug>` 重命名到 `<stateDir>/archive/<slug>/<timestamp>/`，时间戳冲突时追加进程标识和后缀；只有跨设备的 `EXDEV` 重命名才回退到 `copyDereferenced`、`makeTreeWritable` 再删除。损坏的 `state.json` 会让 `readWorkerState` 在任何停止或归档动作之前抛出 `ConfigError`。此时计划校验和锁获取已经执行，因此 `stateDir` 和 `.locks/<slug>.lock` 可能已经存在；错误消息提示用户先自行移走或删除 `<stateDir>/workers/<slug>`。
+已有状态文件或工作实例目录时，除非 `--reuse` 或 `--reset` 生效，否则抛出 `UsageError`。指定场景时，不带 `--reset` 的 `--reuse` 在获取锁之前直接抛出 `UsageError`。已有实例可复用时，`reuseWorker` 检查记录的 `status: "running"`、记录网址的端口、可选的 `--port` 一致、`docker inspect -f '{{.State.Running}}'` 输出 `true` 以及最多 5 秒的 `waitForHttpReady`，返回 `reused: true` 并从 `web.log` 重新提取警告，不修改 `state.json` 或文件。不带 `--reset` 的其余已有实例情况，包括状态非运行、网址无响应、端口不一致或场景复用，都会以 `UsageError` 失败并提示 `--reset`。没有状态文件时，`--reuse` 回退为正常启动并返回 `reused: false`，但仍拒绝没有状态文件的已有目录。已有 `state.json` 中的 `configFile` 与当前配置不同时，无论是否带 `--reset` 或 `--reuse` 都先抛出 `UsageError`。同时传入 `--reuse` 与 `--reset` 时以 `--reset` 为准，并在 `warnings` 最前面加入 `--reset takes precedence over --reuse`。`--reset` 在 `stopContainer` 之后调用 `archiveWorkerDir`；`archiveWorkerDir` 先通过 `markArchived` 把工作实例状态的副本写为 `stopped` 并记录 `archivedAt`，再把 `<stateDir>/workers/<slug>` 重命名到 `<stateDir>/archive/<slug>/<timestamp>/`，时间戳冲突时追加进程标识和后缀；只有跨设备的 `EXDEV` 重命名才回退到 `copyDereferenced`、`makeTreeWritable` 再删除。损坏的 `state.json` 会让 `readWorkerState` 在任何停止或归档动作之前抛出 `ConfigError`。此时锁获取已经执行，因此 `stateDir` 和 `.locks/<slug>.lock` 可能已经存在；计划校验移到复用检查之后、`stopContainer` 之前执行。
 
 `startWorker` 之后若准备失败，`markFailed` 记录 `failed` 状态和错误消息。设置容器在其 `finally` 中移除，`startContainer` 在工作实例启动失败时移除容器。
 
-`prepare` 期间，`SIGINT` 和 `SIGTERM` 处理器停止工作实例容器，在状态文件存在时把状态标记为 `failed`，并以 130 或 143 退出。锁在 `finally` 中释放，进程退出时 SQLite 也会释放它。
+`prepare` 在启动或重置期间注册的 `SIGINT` 和 `SIGTERM` 处理器会停止工作实例容器，在状态文件存在时把状态标记为 `failed`，并以 130 或 143 退出。这些处理器在复用分支之后才注册，复用探测不会停止不属于自己的实例。锁在 `finally` 中释放，进程退出时 SQLite 也会释放它。
 
 `ALLOWED_TRANSITIONS` 定义的工作实例状态机如下：
 

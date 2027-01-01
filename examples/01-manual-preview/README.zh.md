@@ -33,7 +33,7 @@ node ../../dist/cli.mjs stop --target clean
 # stop 打印 stopped <slug> (target <target>, scenario -)。
 ```
 
-打开网址操作页面。需要保留旧文件重建时加 `--reset`，旧目录移到 `stateDir/archive/<slug>/<timestamp>/`，并打印 `archived <path>`。
+打开网址操作页面。工作实例运行时运行 `prepare --target clean --reuse` 可再次打印网址。需要保留旧文件重建时加 `--reset`，旧目录移到 `stateDir/archive/<slug>/<timestamp>/`，并打印 `archived <path>`。
 
 带种子环境把两个命令的 `--target clean` 换成 `--target seeded`，其 slug 为 `seeded`。
 
@@ -45,12 +45,13 @@ node ../../dist/cli.mjs stop --target clean
 {
   "scripts": {
     "playground:prepare": "dsh-wpp prepare --config ./playground.config.ts",
+    "playground:open": "dsh-wpp prepare --target clean --reuse --config ./playground.config.ts",
     "playground:stop": "dsh-wpp stop --config ./playground.config.ts"
   }
 }
 ```
 
-运行 `pnpm run playground:prepare --target clean` 和 `pnpm run playground:stop --target clean`。本仓库的示例没有 `package.json`，这里请使用上面的 `node ../../dist/cli.mjs` 命令。
+在你自己的项目中运行 `pnpm run playground:prepare --target clean` 和 `pnpm run playground:stop --target clean`。反复运行 `pnpm run playground:open` 会再次打印运行中的 `clean` 网址，运行 `pnpm run playground:open --reset` 则重建它。本仓库的示例没有承载这些脚本的 `package.json`，在这里请使用上面的 `node ../../dist/cli.mjs` 命令。
 
 ## 模型凭据
 

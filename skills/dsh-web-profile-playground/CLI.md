@@ -19,7 +19,7 @@ This file is on-demand reference for `dsh-web-profile-playground/SKILL.md`. Use 
 | `dsh-wpp doctor [--config <path>] [--json]` | Check Node, the container CLI, host `dsh`, the image and config seed checks. |
 | `dsh-wpp image build [--timeout <seconds>] [--config <path>] [--json]` | Build the worker image matching host `dsh --version`. Progress streams to stderr, with `--json` too. The build times out after 30 minutes by default; `--timeout <seconds>` overrides the limit. |
 | `dsh-wpp list --config <path> [--json]` | List matched scenarios and workers with status, URL and host paths. |
-| `dsh-wpp prepare --target <name> [--scenario <id>] [--reset] [--port <n>] --config <path> [--json]` | Start a worker and return its identifiers, URL, host paths and warnings. |
+| `dsh-wpp prepare --target <name> [--scenario <id>] [--reuse] [--reset] [--port <n>] --config <path> [--json]` | Start a worker and return its identifiers, URL, host paths and warnings. With `--reuse`, return the recorded URL of a healthy running manual worker without restarting it; `--reset` takes precedence and adds a warning to `warnings` when both are passed. |
 | `dsh-wpp stop (--target <name> [--scenario <id>] \| --all) --config <path> [--json]` | Stop containers and keep disk files. |
 | `dsh-wpp clean (--stopped \| --archived) --config <path> [--json]` | Remove stopped or failed worker directories, or archive buckets. |
 

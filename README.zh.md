@@ -153,8 +153,9 @@ pnpm exec dsh-wpp stop --target manual --config playground/playground.config.ts
 
 日常使用的注意点：
 
-- 需要在会话里对话时，先设置 `DEEPSEEK_API_KEY`（`export DEEPSEEK_API_KEY=...` 或写进 `playground/.env`）。配置在加载时读取宿主环境变量，因此设置好密钥后重新运行 `prepare`。纯界面点击不需要密钥。
-- 重建已存在的工作实例需要加 `--reset`，它会把旧实例目录归档到 `<stateDir>/archive/<slug>/<timestamp>/`。把 `playground/.dsh-playground/` 和 `playground/.env` 加进项目的 `.gitignore`。
+- 需要在会话里对话时，先设置 `DEEPSEEK_API_KEY`（`export DEEPSEEK_API_KEY=...` 或写进 `playground/.env`）。配置在加载时读取宿主环境变量，因此设置好密钥后需要用 `--reset` 重建。纯界面点击不需要密钥。
+- 重建已存在的工作实例需要加 `--reset`，它会把旧实例目录归档到 `<stateDir>/archive/<slug>/<timestamp>/`。用 `prepare --reuse` 可以不重启、不重新写入种子配置，直接返回正在健康运行的手动实例的网址。既不带 `--reuse` 也不带 `--reset` 时，已有实例会以 `USAGE` 失败。配置、种子或环境变量变化后需要 `--reset`，因为复用会保留旧实例。把 `playground/.dsh-playground/` 和 `playground/.env` 加进项目的 `.gitignore`。
+- 同时传入 `--reuse` 和 `--reset` 时以 `--reset` 为准，响应会在 `warnings` 中带一条警告。`--reuse` 只适用于不带 `--scenario` 的手动运行。
 - 不传 `--config` 时，CLI 只在当前工作目录查找名为 `playground.config` 的脚本模块，不向上级目录也不向子目录查找；配置在 `playground/` 下时，用 `--config playground/playground.config.ts` 或下一节的 `package.json` 脚本指定。
 
 ### 3. 在项目脚本里封装启停
@@ -195,6 +196,7 @@ pnpm run playground:stop --all
 {
   "scripts": {
     "playground:manual": "dsh-wpp prepare --target manual --config playground/playground.config.ts",
+    "playground:open": "dsh-wpp prepare --target manual --reuse --config playground/playground.config.ts",
     "playground:manual:stop": "dsh-wpp stop --target manual --config playground/playground.config.ts",
     "playground:agent": "dsh-wpp prepare --target agent --config playground/playground.config.ts",
     "playground:agent:stop": "dsh-wpp stop --target agent --config playground/playground.config.ts",
@@ -202,6 +204,8 @@ pnpm run playground:stop --all
   }
 }
 ```
+
+`playground:open` 复用正在健康运行的手动实例并再次打印网址。需要重建时传 `--reset`，例如 `pnpm run playground:open --reset`；同时传入时 `--reset` 优先于 `--reuse`。
 
 通用的 `playground:prepare` 和 `playground:stop` 不写死 `--target`，由调用方按次传入。调用固定了 `--target` 的快捷脚本时，按脚本设定的目标使用，避免跨运行器依赖重复传参覆盖行为。
 
@@ -379,7 +383,7 @@ npx skills add l246804/dsh-web-profile-playground --skill dsh-web-profile-playgr
 | `image build` | — | `--timeout <seconds>`、`--config` | 按宿主 `dsh --version` 构建镜像 `dsh-web-profile-playground:<host-dsh-version>-<arch>`。不需要配置文件即可运行。构建输出实时写到标准错误，带 `--json` 时也一样，标准输出仍是一行 JSON。`--timeout` 默认 30 分钟（首次构建要下载系统包和 npm 包，可能耗时很久）；构建超过时限时以 `ENVIRONMENT` 失败，`error.message` 以 `image build timed out after <n>s` 开头。 | `{ image }` |
 | `skill` | — | `--zh`、`--json` | 打印随包技能路径（默认 `SKILL.md`，加 `--zh` 为 `SKILL.zh.md`），默认输出纯文本，加 `--json` 输出 `{ path }`。不需要配置文件或容器运行时。 | `{ path }` |
 | `list` | — | `--config` | 列出匹配到的场景和 `workers/` 下记录的工作实例。配置的目标列表在配置文件 `targets` 里查看。 | `{ scenarios: [{ id, file, targets }], workers: [...] }` |
-| `prepare` | `--target <name>` | `--scenario <id>`、`--reset`、`--port <1-65535>`、`--config` | 校验种子配置、启动工作实例，最长等待 120 秒直到 HTTP 可访问。临时界面检查或手动预览省略 `--scenario`。重建已存在的实例需加 `--reset`：它先停止旧容器，再把旧目录归档到 `<stateDir>/archive/<slug>/<timestamp>/`。同一 `slug` 已属于另一个配置文件时报 `USAGE`，需要给两份配置改用不同的 `stateDir`。 | 见下方 `prepare` 字段表 |
+| `prepare` | `--target <name>` | `--scenario <id>`、`--reuse`、`--reset`、`--port <1-65535>`、`--config` | 校验种子配置、启动工作实例，最长等待 120 秒直到 HTTP 可访问。临时界面检查或手动预览省略 `--scenario`。加 `--reuse` 时，记录为运行中的手动实例若容器确实在运行且记录的网址能响应 HTTP，命令直接返回同一网址，不重启也不重新写入种子；`--reuse` 只适用于不带 `--scenario` 的运行，实例不可复用或 `--port` 与网址端口不一致时以 `USAGE` 失败。重建已存在的实例需加 `--reset`：它先停止旧容器，再把旧目录归档到 `<stateDir>/archive/<slug>/<timestamp>/`；同时传入 `--reuse` 和 `--reset` 时以 `--reset` 为准，并在 `warnings` 中加入一条警告。同一 `slug` 已属于另一个配置文件时报 `USAGE`，需要给两份配置改用不同的 `stateDir`。 | 见下方 `prepare` 字段表 |
 | `stop` | `--target <name>` 或 `--all` | `--scenario <id>`、`--config` | 停止并移除容器、标记为 `stopped` 并保留磁盘文件，重复执行也成功。`--target` 不带 `--scenario` 时只停该目标的无场景实例。`--all` 停止 `workers/` 下记录的所有实例（共用同一 `stateDir` 的多份配置共享 `--all`），个别失败时继续处理其余实例，最后以首个错误退出，`--json` 的失败输出附带已成功停止的 `data.stopped`。 | `{ stopped: [...] }` |
 | `clean` | `--archived` 或 `--stopped` | `--config` | `--archived` 删除 `<stateDir>/archive/` 下的每个 `<slug>` 归档桶目录并在 `removed` 中返回其路径；`--stopped` 移除 `workers/` 下状态为 `stopped` 或 `failed` 的工作实例目录，跳过 `running`、`preparing` 实例和损坏的 `state.json`，保留 `.locks/` 下的锁文件。两个选项必须二选一。 | `{ removed: string[] }` |
 
@@ -397,7 +401,7 @@ npx skills add l246804/dsh-web-profile-playground --skill dsh-web-profile-playgr
 
 | `error.code` | 退出码 | 发生阶段与处理方法 |
 | --- | --- | --- |
-| `USAGE` | 1 | 命令参数解析失败，或已加载的配置拒绝了这次请求（选项或取值错误、缺少 `--target`、目标名不存在、场景不允许在该目标运行、实例已存在但未加 `--reset`、同一 `slug` 已属于另一个配置文件、实例被锁定，或 `stop`/`clean` 的选项组合不对）。`error.message` 说明具体原因，并在相关时列出合法目标；修正参数或与用户确认目标后重试。 |
+| `USAGE` | 1 | 命令参数解析失败，或已加载的配置拒绝了这次请求（选项或取值错误、缺少 `--target`、目标名不存在、场景不允许在该目标运行、实例已存在但未加 `--reuse` 或 `--reset`、无法复用如 `--reuse` 与 `--scenario` 同传、实例已停止或网址无响应、`--port` 与现有网址端口不一致、同一 `slug` 已属于另一个配置文件、实例被锁定，或 `stop`/`clean` 的选项组合不对）。`error.message` 说明具体原因，并在相关时列出合法目标；修正参数或与用户确认目标后重试。 |
 | `CONFIG` | 1 | 配置、场景脚本模块或 `state.json` 加载或校验失败，种子引用（插件包、素材、挂载源或 `${VAR}`）解析不到，或 `doctor` 的 `config` 检查项失败。按 `error.message` 指出的文件或变量修复，或询问用户；损坏的 `state.json` 按上文规则处理。 |
 | `ENVIRONMENT` | 2 | 容器命令行、宿主 `dsh --version`、工作实例镜像、profile 初始化或停止容器失败。先运行 `doctor --json` 看哪一项检查未通过；镜像缺失或版本不匹配时运行 `image build`。 |
 | `START_FAILED` | 2 | 容器在输出网址前退出，或网址在超时时间内未响应 HTTP。`web.log` 记录启动阶段日志；运行期错误看页面会话或用容器 CLI 的 `logs <containerName>`。 |
@@ -418,7 +422,8 @@ npx skills add l246804/dsh-web-profile-playground --skill dsh-web-profile-playgr
 | `documents` | `string` | 挂载到容器 `/dsh/documents` 的宿主目录。 |
 | `stateFile` | `string` | `state.json` 的宿主路径（同目录下有 `web.log`）。 |
 | `scenarioFile` | `string \| null` | 场景文件的绝对路径；不带场景运行时为 `null`。 |
-| `warnings` | `string[]` | 从容器日志尽力收集的启动警告行。列表为空时，仍建议在页面或会话里确认 `patch` 已生效。 |
+| `reused` | `boolean` | 通过 `--reuse` 复用已有运行中手动实例时为 `true`；启动或重建实例时为 `false`。 |
+| `warnings` | `string[]` | 从容器日志尽力收集的启动警告行，以及选项优先级警告，例如同时传入 `--reuse` 和 `--reset`。列表为空时，仍建议在页面或会话里确认 `patch` 已生效。 |
 | `archiveDir` | `string` | 仅当 `--reset` 归档了旧实例目录时出现。 |
 
 <a id="examples"></a>
@@ -527,7 +532,7 @@ pnpm exec dsh-wpp image build
 <details>
 <summary><strong>提示工作实例已存在，或不同配置共用 `stateDir` 冲突</strong></summary>
 
-参见[命令行契约中的 `prepare` 与工作实例标识](#cli-contract)。重建已有实例时加 `--reset`；如果 slug 属于另一个 `configFile`，为两份配置分别设置 `runtime.stateDir`，不要覆盖它。
+参见[命令行契约中的 `prepare` 与工作实例标识](#cli-contract)。想重新打开运行中的手动预览用 `prepare --reuse`，重建已有实例用 `--reset`；如果 slug 属于另一个 `configFile`，为两份配置分别设置 `runtime.stateDir`，不要覆盖它。
 
 </details>
 

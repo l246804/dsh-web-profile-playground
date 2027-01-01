@@ -74,6 +74,7 @@ pnpm exec dsh-wpp prepare --target <name> --config <path> --json
 - Record `slug`, `url`, `stateFile` and `scenarioFile` from `data` (read the JSON line when a runner prints extra lines).
 - When using an existing project script or task, pass the same `--target`, `--scenario` and `--json` options and follow that runner's argument-forwarding convention. Never insert a `--` separator: it reaches `dsh-wpp` literally and fails with `USAGE`.
 - When the worker already exists, collect any needed evidence, then rerun the same command with `--reset`. This archives the old directory to `<stateDir>/archive/<slug>/<timestamp>/` with `status: "stopped"` and `archivedAt`.
+- For a manual preview that is already running, `prepare --reuse` checks the recorded state, the running container and the HTTP response, then prints the same URL without restarting or re-seeding. It applies only without `--scenario`. When `--reset` is also passed, `--reset` wins and the result includes a warning in `warnings`.
 - When `slug` belongs to another `configFile`, give each config its own `runtime.stateDir`.
 - Read `warnings`. An empty list is best-effort; when a page panel fails (such as `Refresh failed`), inspect HTTP responses and container logs to confirm `profile.patch` took effect.
 

@@ -4,7 +4,7 @@
 
 ## 状态
 
-已接受，2026-12-30。取代 [ADR 0001](./0001-shared-seed-and-patch-layers.zh.md) 决策第 3 条中的哈希键与归档路径格式；本版本不兼容旧的磁盘状态布局，也不提供自动迁移。
+已接受，2026-12-30。取代 [ADR 0001](./0001-shared-seed-and-patch-layers.zh.md) 决策第 3 条中的哈希键与归档路径格式；本版本不兼容旧的磁盘状态布局，也不提供自动迁移。决策第 5 条的一部分（`prepare --json` 字段清单）已被 [ADR 0004](./0004-reuse-running-manual-worker.zh.md) 取代。
 
 ## 背景
 

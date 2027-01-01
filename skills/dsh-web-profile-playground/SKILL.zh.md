@@ -74,6 +74,7 @@ pnpm exec dsh-wpp prepare --target <name> --config <path> --json
 - 记下 `slug`、`url`、`stateFile` 和 `scenarioFile`（取自 `data`，运行器额外打印多行时读取其中的 JSON 行）。
 - 使用项目现成的脚本或任务时，传入相同的 `--target`、`--scenario` 和 `--json` 选项，并遵循该运行器的参数转发约定。不要多插一层 `--` 分隔符：它会原样传给 `dsh-wpp` 并以 `USAGE` 报错。
 - 工作实例已存在时，先收集需要的证据，再给同一条命令加 `--reset` 重跑。它会把旧目录归档到 `<stateDir>/archive/<slug>/<timestamp>/`，状态写为 `status: "stopped"` 和 `archivedAt`。
+- 手动预览已在运行时，`prepare --reuse` 会检查记录的状态、运行中的容器和 HTTP 响应，然后不重启也不重新写入种子配置，直接输出同一网址。它只适用于不带 `--scenario` 的运行。同时传入 `--reset` 时以 `--reset` 为准，并在 `warnings` 中返回警告。
 - `slug` 属于另一个 `configFile` 时，为每份配置设置各自的 `runtime.stateDir`。
 - 读取 `warnings`。空列表只是尽力收集的结果；当页面面板报错（如 `Refresh failed`）时，检查 HTTP 响应和容器日志以确认 `profile.patch` 是否生效。
 

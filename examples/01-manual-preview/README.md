@@ -33,7 +33,7 @@ node ../../dist/cli.mjs stop --target clean
 # stop prints stopped <slug> (target <target>, scenario -).
 ```
 
-Open the URL and operate the page. To rebuild while keeping old files, add `--reset`; the old directory moves to `stateDir/archive/<slug>/<timestamp>/` and `prepare` prints `archived <path>`.
+Open the URL and operate the page. Run `prepare --target clean --reuse` to print the URL again while the worker is running. To rebuild while keeping old files, add `--reset`; the old directory moves to `stateDir/archive/<slug>/<timestamp>/` and `prepare` prints `archived <path>`.
 
 Use `--target seeded` with both commands for the seeded environment; its slug is `seeded`.
 
@@ -45,12 +45,13 @@ After copying the example into a project that installs `dsh-web-profile-playgrou
 {
   "scripts": {
     "playground:prepare": "dsh-wpp prepare --config ./playground.config.ts",
+    "playground:open": "dsh-wpp prepare --target clean --reuse --config ./playground.config.ts",
     "playground:stop": "dsh-wpp stop --config ./playground.config.ts"
   }
 }
 ```
 
-Run `pnpm run playground:prepare --target clean` and `pnpm run playground:stop --target clean`. This repository's example has no `package.json`, so use the `node ../../dist/cli.mjs` commands above here.
+Run `pnpm run playground:prepare --target clean` and `pnpm run playground:stop --target clean` in your own project. Run `pnpm run playground:open` repeatedly to print the running `clean` URL, and `pnpm run playground:open --reset` to rebuild it. This repository's example has no `package.json` for these scripts, so use the `node ../../dist/cli.mjs` commands above here.
 
 ## Model credentials
 

@@ -19,7 +19,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { parse as parseYaml } from "yaml";
 
-import { parsePlaygroundConfig } from "../src/config.ts";
+import { parsePlaygroundConfig, type ResolvedPlaygroundConfig } from "../src/config.ts";
 import { ConfigError, UsageError } from "../src/errors.ts";
 import {
   archiveWorkerDir,
@@ -1113,6 +1113,409 @@ describe("prepareWorker worker identity", () => {
       if (prevDsh === undefined) delete process.env.DSH_BIN;
       else process.env.DSH_BIN = prevDsh;
       await server.close();
+    }
+  }, 20_000);
+});
+
+describe("prepareWorker --reuse", () => {
+  interface PrepareHarness {
+    config: ResolvedPlaygroundConfig;
+    configWith: (docker: string) => ResolvedPlaygroundConfig;
+    docker: string;
+    port: number;
+    calls: () => string[][];
+    close: () => Promise<void>;
+  }
+
+  async function startPrepareHarness(
+    dir: string,
+    options: { dockerScript?: string; dockerName?: string } = {},
+  ): Promise<PrepareHarness> {
+    const dockerName = options.dockerName ?? "fake-docker";
+    const logFile = join(dir, `${dockerName}.log`);
+    const script = (options.dockerScript ?? fakeDockerScript()).replace(
+      "const args = process.argv.slice(2);",
+      `const args = process.argv.slice(2);\nfs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify(args) + "\\n");`,
+    );
+    const docker = writeExecutable(join(dir, dockerName), script);
+    const fakeDsh = writeFakeDsh(dir, join(dir, "dsh-calls.log"));
+    const configFile = join(dir, "playground.config.ts");
+    const configWith = (command: string) =>
+      parsePlaygroundConfig(
+        { runtime: { containerCommand: [command], stateDir: "state" }, targets: { baseline: {} } },
+        configFile,
+      );
+    const server = await startHttpServer("127.0.0.1");
+    const previousDsh = process.env.DSH_BIN;
+    process.env.DSH_BIN = fakeDsh;
+    return {
+      config: configWith(docker),
+      configWith,
+      docker,
+      port: server.port,
+      calls: () => (existsSync(logFile) ? readArgv(logFile) : []),
+      close: async () => {
+        if (previousDsh === undefined) delete process.env.DSH_BIN;
+        else process.env.DSH_BIN = previousDsh;
+        await server.close();
+      },
+    };
+  }
+
+  it("starts fresh with reused false, then returns the healthy worker untouched with reuse true", async () => {
+    const dir = tempDir();
+    const harness = await startPrepareHarness(dir);
+    try {
+      const first = await prepareWorker({
+        config: harness.config,
+        target: "baseline",
+        hostPort: harness.port,
+        timeoutMs: 5000,
+      });
+      expect(first.reused).toBe(false);
+      expect(first.warnings).toEqual([]);
+      writeFileSync(join(first.paths.home, "evidence.txt"), "keep me");
+      const stateBefore = readFileSync(first.paths.stateFile, "utf8");
+      const callsBefore = harness.calls().length;
+
+      const reused = await prepareWorker({
+        config: harness.config,
+        target: "baseline",
+        reuse: true,
+        timeoutMs: 5000,
+      });
+
+      expect(reused.reused).toBe(true);
+      expect(reused.url).toBe(first.url);
+      expect(reused.state).toEqual(first.state);
+      expect(reused.warnings).toEqual([]);
+      expect(reused.scenarioFile).toBeNull();
+      expect(reused.archiveDir).toBeUndefined();
+      expect(readFileSync(first.paths.stateFile, "utf8")).toBe(stateBefore);
+      expect(readFileSync(join(first.paths.home, "evidence.txt"), "utf8")).toBe("keep me");
+      expect(existsSync(join(harness.config.runtime.stateDir, "archive"))).toBe(false);
+      const during = harness.calls().slice(callsBefore);
+      expect(during.length).toBeGreaterThan(0);
+      expect(during.every((args) => args[0] === "inspect")).toBe(true);
+    } finally {
+      await harness.close();
+    }
+  }, 20_000);
+
+  it("keeps the stored URL without a port, accepts a matching port and rejects a different one", async () => {
+    const dir = tempDir();
+    const harness = await startPrepareHarness(dir);
+    try {
+      const first = await prepareWorker({
+        config: harness.config,
+        target: "baseline",
+        hostPort: harness.port,
+        timeoutMs: 5000,
+      });
+
+      const noPort = await prepareWorker({
+        config: harness.config,
+        target: "baseline",
+        reuse: true,
+        timeoutMs: 5000,
+      });
+      expect(noPort.reused).toBe(true);
+      expect(noPort.url).toBe(first.url);
+
+      const samePort = await prepareWorker({
+        config: harness.config,
+        target: "baseline",
+        reuse: true,
+        hostPort: harness.port,
+        timeoutMs: 5000,
+      });
+      expect(samePort.reused).toBe(true);
+      expect(samePort.url).toBe(first.url);
+
+      const otherPort = harness.port === 65535 ? harness.port - 1 : harness.port + 1;
+      const error = await prepareWorker({
+        config: harness.config,
+        target: "baseline",
+        reuse: true,
+        hostPort: otherPort,
+        timeoutMs: 5000,
+      }).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(UsageError);
+      expect((error as UsageError).code).toBe("USAGE");
+      expect((error as UsageError).message).toContain(String(harness.port));
+      expect((error as UsageError).message).toContain(String(otherPort));
+      expect((error as UsageError).message).toContain("--reset");
+    } finally {
+      await harness.close();
+    }
+  }, 20_000);
+
+  it("reuses a healthy worker even when the current config seed would fail validation", async () => {
+    const dir = tempDir();
+    const harness = await startPrepareHarness(dir);
+    try {
+      const first = await prepareWorker({
+        config: harness.config,
+        target: "baseline",
+        hostPort: harness.port,
+        timeoutMs: 5000,
+      });
+      const unbuildable = parsePlaygroundConfig(
+        {
+          runtime: { containerCommand: [harness.docker], stateDir: "state" },
+          targets: { baseline: { profile: { packages: ["./missing.tgz"] } } },
+        },
+        join(dir, "playground.config.ts"),
+      );
+
+      const reused = await prepareWorker({
+        config: unbuildable,
+        target: "baseline",
+        reuse: true,
+        timeoutMs: 5000,
+      });
+
+      expect(reused.reused).toBe(true);
+      expect(reused.url).toBe(first.url);
+    } finally {
+      await harness.close();
+    }
+  }, 20_000);
+
+  it("refuses reuse after the worker was stopped", async () => {
+    const dir = tempDir();
+    const harness = await startPrepareHarness(dir);
+    try {
+      const first = await prepareWorker({
+        config: harness.config,
+        target: "baseline",
+        hostPort: harness.port,
+        timeoutMs: 5000,
+      });
+      expect((await stopWorker(harness.config, "baseline", null)).status).toBe("stopped");
+
+      const error = await prepareWorker({
+        config: harness.config,
+        target: "baseline",
+        reuse: true,
+        timeoutMs: 5000,
+      }).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(UsageError);
+      expect((error as UsageError).code).toBe("USAGE");
+      expect((error as UsageError).message).toBe(
+        "worker baseline exists (stopped); use --reset to rebuild",
+      );
+      expect(readWorkerState(first.paths)?.status).toBe("stopped");
+    } finally {
+      await harness.close();
+    }
+  }, 20_000);
+
+  it("refuses reuse when the container is not running although the state says running", async () => {
+    const dir = tempDir();
+    const harness = await startPrepareHarness(dir);
+    const stoppedDocker = writeExecutable(
+      join(dir, "fake-docker-stopped"),
+      fakeDockerScript().replace(
+        'if (args[0] === "inspect") { console.log("true"); process.exit(0); }',
+        'if (args[0] === "inspect") { console.log("false"); process.exit(0); }',
+      ),
+    );
+    try {
+      const first = await prepareWorker({
+        config: harness.config,
+        target: "baseline",
+        hostPort: harness.port,
+        timeoutMs: 5000,
+      });
+      expect(readWorkerState(first.paths)?.status).toBe("running");
+
+      const error = await prepareWorker({
+        config: harness.configWith(stoppedDocker),
+        target: "baseline",
+        reuse: true,
+        timeoutMs: 5000,
+      }).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(UsageError);
+      expect((error as UsageError).code).toBe("USAGE");
+      expect((error as UsageError).message).toContain("not running");
+      expect((error as UsageError).message).toContain("--reset");
+      expect(readWorkerState(first.paths)?.status).toBe("running");
+    } finally {
+      await harness.close();
+    }
+  }, 20_000);
+
+  it("refuses reuse when the recorded URL stops answering", async () => {
+    const dir = tempDir();
+    const fakeDocker = writeExecutable(join(dir, "fake-docker"), fakeDockerScript());
+    const fakeDsh = writeFakeDsh(dir, join(dir, "dsh-calls.log"));
+    const config = parsePlaygroundConfig(
+      { runtime: { containerCommand: [fakeDocker], stateDir: "state" }, targets: { baseline: {} } },
+      join(dir, "playground.config.ts"),
+    );
+    const server = await startHttpServer("127.0.0.1");
+    const previousDsh = process.env.DSH_BIN;
+    process.env.DSH_BIN = fakeDsh;
+    try {
+      const first = await prepareWorker({
+        config,
+        target: "baseline",
+        hostPort: server.port,
+        timeoutMs: 5000,
+      });
+      await server.close();
+
+      const error = await prepareWorker({
+        config,
+        target: "baseline",
+        reuse: true,
+        timeoutMs: 500,
+      }).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(UsageError);
+      expect((error as UsageError).code).toBe("USAGE");
+      expect((error as UsageError).message).toContain(first.url);
+      expect((error as UsageError).message).toContain("--reset");
+    } finally {
+      if (previousDsh === undefined) delete process.env.DSH_BIN;
+      else process.env.DSH_BIN = previousDsh;
+      await server.close();
+    }
+  }, 20_000);
+
+  it("starts a fresh worker with reused false when no worker exists yet", async () => {
+    const dir = tempDir();
+    const harness = await startPrepareHarness(dir);
+    try {
+      const result = await prepareWorker({
+        config: harness.config,
+        target: "baseline",
+        reuse: true,
+        hostPort: harness.port,
+        timeoutMs: 5000,
+      });
+
+      expect(result.reused).toBe(false);
+      expect(result.warnings).toEqual([]);
+      expect(readWorkerState(result.paths)?.status).toBe("running");
+    } finally {
+      await harness.close();
+    }
+  }, 20_000);
+
+  it("keeps refusing a worker directory without a state file even with reuse", async () => {
+    const dir = tempDir();
+    const harness = await startPrepareHarness(dir);
+    try {
+      mkdirSync(join(harness.config.runtime.stateDir, "workers", "baseline"), { recursive: true });
+
+      const error = await prepareWorker({
+        config: harness.config,
+        target: "baseline",
+        reuse: true,
+        timeoutMs: 5000,
+      }).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(UsageError);
+      expect((error as UsageError).message).toBe(
+        "worker baseline already exists; use --reset to rebuild",
+      );
+    } finally {
+      await harness.close();
+    }
+  }, 20_000);
+
+  it("lets --reset win over reuse: archives, rebuilds and warns before startup warnings", async () => {
+    const dir = tempDir();
+    const logsScript =
+      `if (args[0] === "logs") { ` +
+      `if (args.includes("--timestamps")) { ` +
+      `process.stdout.write("2026-12-29T10:00:05.000Z dsh web: http://172.17.0.5:8080/?token=abc\\n"); ` +
+      `process.stderr.write("2026-12-29T10:00:04.000Z dsh: warning: 1 entry did not activate\\n2026-12-29T10:00:04.500Z broken (pkg-broken): failed to import: ModuleNotFoundError\\n"); ` +
+      `} process.exit(0); }`;
+    const dockerScript = fakeDockerScript().replace(
+      /if \(args\[0\] === "logs"\)[^\n]+\n/,
+      `${logsScript}\n`,
+    );
+    const harness = await startPrepareHarness(dir, { dockerScript });
+    try {
+      const first = await prepareWorker({
+        config: harness.config,
+        target: "baseline",
+        hostPort: harness.port,
+        timeoutMs: 5000,
+      });
+      writeFileSync(join(first.paths.home, "sessions.json"), "old session");
+
+      const reset = await prepareWorker({
+        config: harness.config,
+        target: "baseline",
+        hostPort: harness.port,
+        timeoutMs: 5000,
+        reuse: true,
+        reset: true,
+      });
+
+      expect(reset.reused).toBe(false);
+      expect(reset.warnings).toEqual([
+        "--reset takes precedence over --reuse",
+        "dsh: warning: 1 entry did not activate",
+        "broken (pkg-broken): failed to import: ModuleNotFoundError",
+      ]);
+      expect(reset.archiveDir).toBeDefined();
+      expect(readFileSync(join(reset.archiveDir ?? "", "home", "sessions.json"), "utf8")).toBe(
+        "old session",
+      );
+      expect(existsSync(join(reset.paths.home, "sessions.json"))).toBe(false);
+      expect(reset.state.status).toBe("running");
+    } finally {
+      await harness.close();
+    }
+  }, 20_000);
+
+  it("rejects reuse with a scenario before touching state, locks or containers", async () => {
+    const dir = tempDir();
+    const harness = await startPrepareHarness(dir);
+    try {
+      const scenario = parseScenario(
+        { id: "s1", steps: [{ text: "look" }], rubric: "works" },
+        join(dir, "scenario.ts"),
+      );
+
+      const error = await prepareWorker({
+        config: harness.config,
+        target: "baseline",
+        scenario,
+        reuse: true,
+        timeoutMs: 5000,
+      }).catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(UsageError);
+      expect((error as UsageError).code).toBe("USAGE");
+      expect((error as UsageError).message).toContain("--reuse only applies");
+      expect((error as UsageError).message).toContain("--scenario");
+      expect((error as UsageError).message).toContain("--reset");
+      expect(existsSync(harness.config.runtime.stateDir)).toBe(false);
+      expect(harness.calls()).toEqual([]);
+
+      const reset = await prepareWorker({
+        config: harness.config,
+        target: "baseline",
+        scenario,
+        reuse: true,
+        reset: true,
+        hostPort: harness.port,
+        timeoutMs: 5000,
+      });
+
+      expect(reset.reused).toBe(false);
+      expect(reset.scenarioFile).toBe(join(dir, "scenario.ts"));
+      expect(reset.warnings).toEqual(["--reset takes precedence over --reuse"]);
+    } finally {
+      await harness.close();
     }
   }, 20_000);
 });

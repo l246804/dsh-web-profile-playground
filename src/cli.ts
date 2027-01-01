@@ -269,6 +269,7 @@ function buildProgram(): Command {
           .requiredOption("--target <name>", "Target name")
           .option("--scenario <id>", "Scenario id; omit for manual preview")
           .option("--reset", "Rebuild an existing worker and archive its evidence")
+          .option("--reuse", "Reuse a healthy running manual worker and print its URL again")
           .option("--port <port>", "Host port for the worker (default: a free port)"),
       ),
     ).action(
@@ -288,6 +289,7 @@ function buildProgram(): Command {
           target,
           scenario,
           reset: opts.reset === true,
+          reuse: opts.reuse === true,
           ...(hostPort === undefined ? {} : { hostPort }),
         });
         const data = {
@@ -295,6 +297,7 @@ function buildProgram(): Command {
           target: result.state.target,
           scenario: result.state.scenario,
           url: result.url,
+          reused: result.reused,
           home: result.paths.home,
           dshHome: result.paths.dshHome,
           profileHome: result.paths.profileHome,

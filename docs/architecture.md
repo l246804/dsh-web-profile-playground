@@ -19,7 +19,7 @@ This package prepares isolated DSH `web` profile workers for plugin verification
 | `container` | `src/container.ts` | `CONTAINER_LAYOUT`, `CONTAINER_PORT`, `containerName`, `isLoopbackHost`, `containerSpec` and `dockerRunArgs` translation (including `publishHost`, `bindHost` and `webArgs` after the image name), `runCommand` (`execa` with a timeout, `SIGKILL` on timeout so a trapped `SIGTERM` cannot look like success, a 32 MiB buffer cap, a `timedOut` result flag and an optional `onOutput` callback that receives live stdout and stderr chunks while the full output stays buffered). | none |
 | `image` | `src/image.ts` | Host `dsh` version lookup (`DSH_BIN`), image tag and `../docker` context resolution, `imageProblems` probes, `buildImage` and `DEFAULT_IMAGE_BUILD_TIMEOUT_SECONDS`. | `container`, `errors`, `package-meta` |
 | `worker` | `src/worker.ts` | `workerSlug`, `WorkerPaths` (`workers/<slug>` tree and `.locks/<slug>.lock`), zod-validated `state.json` reads, atomic `state.json` writes through a temporary file and rename, `listWorkerSlugs`, `listWorkerStates`, `listArchivedWorkers`, per-worker SQLite lock, state transitions (`startWorker`, `markRunning`, `markFailed`, `markStopped` and `markArchived`). | `container`, `errors` |
-| `prepare` | `src/prepare.ts` | Run-plan validation (`buildRunPlan` and static `validateTargetSeed`), `prepareWorker`, `stopWorker` and `cleanWorkers`, file seeding (`seedWorkspace`, `seedProfile` writing patch layers with `yaml` `stringify`), setup container, URL and HTTP readiness polling, `extractStartupWarnings`, `archiveWorkerDir` (calling `markArchived` to write `stopped` and `archivedAt` before moving). | `config` (type only), `container`, `errors`, `image`, `scenario` (type only), `seed`, `worker` |
+| `prepare` | `src/prepare.ts` | Run-plan validation (`buildRunPlan` and static `validateTargetSeed`), `prepareWorker` (including the read-only `--reuse` branch in `reuseWorker`), `stopWorker` and `cleanWorkers`, file seeding (`seedWorkspace`, `seedProfile` writing patch layers with `yaml` `stringify`), setup container, URL and HTTP readiness polling, `extractStartupWarnings`, `archiveWorkerDir` (calling `markArchived` to write `stopped` and `archivedAt` before moving). | `config` (type only), `container`, `errors`, `image`, `scenario` (type only), `seed`, `worker` |
 | `skill` | `src/skill.ts` | Absolute path of the bundled `SKILL.md` or `SKILL.zh.md` via `skillFilePath()`. | none |
 | `package-meta` | `src/package-meta.ts` | Reads `package.json` beside `src/` or `dist/` for `PACKAGE_NAME`, `PACKAGE_VERSION`, `PACKAGE_DESCRIPTION`, `CLI_BIN_NAME` and `NODE_ENGINE_RANGE`; `semver` engine check. | none |
 | `errors` | `src/errors.ts` | `PlaygroundError` with `code`, `exitCode` and optional `data` fields and its `UsageError`, `ConfigError`, `ScenarioError`, `EnvironmentError` and `StartFailedError` subclasses. | none |
@@ -27,15 +27,18 @@ This package prepares isolated DSH `web` profile workers for plugin verification
 <a id="prepare-lifecycle"></a>
 ## Prepare lifecycle
 
-`prepareWorker` validates and snapshots the entire run plan before it stops a container or moves a worker directory. The start phase then trusts the planned values.
+`prepareWorker` acquires the worker lock and checks any existing worker first. With `--reuse` (and without `--reset`) it returns a healthy running worker without building a run plan; otherwise it validates and snapshots the entire run plan before it stops a container or moves a worker directory. The start phase then trusts the planned values.
 
 ```text
-buildRunPlan      目标存在吗？场景允许该目标吗？mergeSeeds + resolveSeedEnv？
-                  package、asset 和 mount 源是否存在？imageProblems 是否为空？
-findFreePort      省略 --port 时在 publicHost 上查找空闲端口
 acquireLock       <stateDir>/.locks/<slug>.lock，SQLite BEGIN IMMEDIATE
 readWorkerState   损坏的 state.json 在这里失败
                   同一 slug 已属于另一个 configFile 时在这里报 USAGE
+reuseWorker       仅 --reuse 且未加 --reset 时：核对 status 为 running、记录的 url 与 --port、
+                  docker inspect 确认容器运行、URL 在最多 5 秒内响应 HTTP；
+                  满足则直接返回 reused: true，不写 state.json、不重新 seed、不停容器
+buildRunPlan      目标存在吗？场景允许该目标吗？mergeSeeds + resolveSeedEnv？
+                  package、asset 和 mount 源是否存在？imageProblems 是否为空？
+findFreePort      省略 --port 时在 publicHost 上查找空闲端口
 stopContainer     对工作实例容器名执行 stop -t 10 与 rm -f
 archiveWorkerDir  仅 --reset 时执行：归档副本写为 stopped 并记录 archivedAt，
                   移到 archive/<slug>/<timestamp>
@@ -48,11 +51,11 @@ markRunning       把 state.json 写为 running 并记录宿主网址
 
 `prepare` validates `--port` in the CLI before it loads the scenario. `buildRunPlan` calls `validateTargetSeed`, resolves source paths against `configDir`, expands `seed.env` references and requires `imageProblems` to be empty. `validateTargetSeed` is shared with the `config` check of `doctor`: the target exists, the scenario allows that target, the seeds merge without conflict, `${VAR}` resolves, and every `profile.packages` file, `assets` source and `mounts.source` exists. A held lock fails with `UsageError` naming the target and scenario, or the worker identity on `stop`, and touches no container or worker directory.
 
-An existing state file or worker directory fails with `UsageError` unless `--reset` is passed. When the `configFile` stored in the existing `slug`'s `state.json` differs from the current config, the command fails with `UsageError` whether or not `--reset` is passed, telling the user to give each config its own `stateDir`. `--reset` calls `archiveWorkerDir` after `stopContainer`; `archiveWorkerDir` first writes the archived copy as `stopped` with `archivedAt` through `markArchived`, then renames `<stateDir>/workers/<slug>` into `<stateDir>/archive/<slug>/<timestamp>/`, adding a process id and suffix on timestamp collisions; only a cross-device `EXDEV` rename falls back to `copyDereferenced`, `makeTreeWritable` and removal. A corrupt `state.json` fails `readWorkerState` with `ConfigError` before any stop or archive. Plan validation and lock acquisition have already run at that point, so `stateDir` and `.locks/<slug>.lock` may exist; the error message tells the user to move or remove `<stateDir>/workers/<slug>`.
+An existing state file or worker directory fails with `UsageError` unless `--reuse` or `--reset` applies. `--reuse` without `--reset` is refused with `UsageError` before acquiring the lock when a scenario is set. When an existing worker is reusable, `reuseWorker` checks recorded `status: "running"`, a recorded URL port, optional `--port` match, `docker inspect -f '{{.State.Running}}'` equal to `true`, and `waitForHttpReady` capped at 5 seconds, returning `reused: true` with warnings re-read from `web.log` and leaving `state.json` and files untouched. Every other existing-worker case without `--reset`, including a non-running state, unresponsive URL, mismatched port or reused scenario request, fails with `UsageError` pointing to `--reset`. With no state file, `--reuse` falls through to a normal start with `reused: false`, and still refuses a directory without a state file. When `configFile` in the existing `state.json` differs from the current config, the command fails with `UsageError` whether or not `--reset` or `--reuse` is passed. When both `--reuse` and `--reset` are passed, `--reset` wins and prepends `--reset takes precedence over --reuse` to `warnings`. `--reset` calls `archiveWorkerDir` after `stopContainer`; `archiveWorkerDir` first writes the archived copy as `stopped` with `archivedAt` through `markArchived`, then renames `<stateDir>/workers/<slug>` into `<stateDir>/archive/<slug>/<timestamp>/`, adding a process id and suffix on timestamp collisions; only a cross-device `EXDEV` rename falls back to `copyDereferenced`, `makeTreeWritable` and removal. A corrupt `state.json` fails `readWorkerState` with `ConfigError` before any stop or archive. Lock acquisition has already run before that point, so `stateDir` and `.locks/<slug>.lock` may exist; plan validation now runs after the reuse check and before `stopContainer`.
 
 If preparation fails after `startWorker`, `markFailed` records `failed` and the error message. The setup container is removed in its `finally` block, and `startContainer` removes the worker container when startup fails.
 
-During `prepare`, `SIGINT` and `SIGTERM` handlers stop the worker container, mark the state `failed` when the state file exists, and exit with 130 or 143. The lock releases in `finally`, and SQLite also releases it when the process dies.
+During a start or reset run of `prepare`, `SIGINT` and `SIGTERM` handlers stop the worker container, mark the state `failed` when the state file exists, and exit with 130 or 143. These handlers are installed only after the reuse branch so a reuse probe never stops a worker it does not own. The lock releases in `finally`, and SQLite also releases it when the process dies.
 
 The worker state machine in `ALLOWED_TRANSITIONS`:
 

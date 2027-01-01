@@ -63,6 +63,8 @@ export interface PreparedWorker {
   warnings: string[];
   /** Where the previous worker directory was archived, only when this run archived one. */
   archiveDir?: string;
+  /** True only when an already running worker was returned instead of starting a new one. */
+  reused?: boolean;
 }
 
 export interface PrepareWorkerOptions {
@@ -70,11 +72,14 @@ export interface PrepareWorkerOptions {
   target: string;
   scenario?: LoadedScenario | null;
   reset?: boolean;
+  reuse?: boolean;
   timeoutMs?: number;
   hostPort?: number;
 }
 
 const DEFAULT_TIMEOUT_MS = 120_000;
+const REUSE_READY_TIMEOUT_MS = 5000;
+const RESET_OVER_REUSE_WARNING = "--reset takes precedence over --reuse";
 /** Timeout for a container CLI call that returns without waiting for the worker URL. */
 const COMMAND_TIMEOUT_MS = 120_000;
 const SETUP_TIMEOUT_MS = 300_000;
@@ -577,10 +582,67 @@ export function archiveWorkerDir(
   return archiveDir;
 }
 
+function explicitPort(url: string): number | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  const port = Number(parsed.port);
+  return parsed.port === "" || !Number.isInteger(port) || port <= 0 ? null : port;
+}
+
+async function reuseWorker(
+  config: ResolvedPlaygroundConfig,
+  existing: WorkerState,
+  paths: WorkerPaths,
+  timeoutMs: number,
+  requestedHostPort: number | undefined,
+): Promise<PreparedWorker> {
+  const slug = paths.slug;
+  if (existing.status !== "running") {
+    throw new UsageError(`worker ${slug} exists (${existing.status}); use --reset to rebuild`);
+  }
+  const url = existing.url;
+  const port = url === undefined ? null : explicitPort(url);
+  if (url === undefined || port === null) {
+    throw new UsageError(`worker ${slug} has no usable recorded URL; use --reset to rebuild`);
+  }
+  if (requestedHostPort !== undefined && requestedHostPort !== port) {
+    throw new UsageError(
+      `worker ${slug} is running on port ${port}, not the requested --port ${requestedHostPort}; use --reset to rebuild`,
+    );
+  }
+  const container = existing.containerName;
+  const inspect = await runCommand(
+    [...config.runtime.containerCommand, "inspect", "-f", "{{.State.Running}}", container],
+    15_000,
+  );
+  if (!inspect.ok || inspect.stdout.trim() !== "true") {
+    throw new UsageError(
+      `worker ${slug} is recorded as running but container ${container} is not running; use --reset to rebuild`,
+    );
+  }
+  const readyTimeoutMs = Math.min(timeoutMs, REUSE_READY_TIMEOUT_MS);
+  if (!(await waitForHttpReady(url, readyTimeoutMs))) {
+    throw new UsageError(
+      `worker ${slug} at ${url} did not answer within ${readyTimeoutMs}ms; use --reset to rebuild`,
+    );
+  }
+  const warnings = existsSync(paths.logFile)
+    ? extractStartupWarnings(readFileSync(paths.logFile, "utf8"))
+    : [];
+  return { state: existing, paths, url, scenarioFile: null, warnings, reused: true };
+}
+
 export async function prepareWorker(options: PrepareWorkerOptions): Promise<PreparedWorker> {
-  const { config, target, scenario = null, reset = false } = options;
-  const plan = await buildRunPlan(config, target, scenario);
-  const hostPort = options.hostPort ?? (await findFreePort(config.runtime.publicHost));
+  const { config, target, scenario = null, reset = false, reuse = false } = options;
+  if (reuse && !reset && scenario !== null) {
+    throw new UsageError(
+      "--reuse only applies to manual preview runs without --scenario; use --reset for scenario workers",
+    );
+  }
 
   const slug = workerSlug(target, scenario?.id ?? null);
   const paths = workerPaths(config.runtime.stateDir, slug);
@@ -588,88 +650,106 @@ export async function prepareWorker(options: PrepareWorkerOptions): Promise<Prep
   const label = `target "${target}"${scenario ? ` scenario "${scenario.id}"` : " (manual preview)"}`;
   const release = acquireLock(paths, label);
 
-  const onInterrupt = (signal: "SIGINT" | "SIGTERM") => async () => {
-    try {
-      await stopContainer(config.runtime.containerCommand, name);
-    } catch {
-      // Best effort during shutdown; process exit still releases the SQLite lock.
-    }
-    if (existsSync(paths.stateFile)) {
-      try {
-        markFailed(paths, `interrupted by ${signal}`);
-      } catch {
-        // Preserve exit path even if state already moved on.
-      }
-    }
-    process.exit(signal === "SIGINT" ? 130 : 143);
-  };
-  const handleSigint = onInterrupt("SIGINT");
-  const handleSigterm = onInterrupt("SIGTERM");
-  process.on("SIGINT", handleSigint);
-  process.on("SIGTERM", handleSigterm);
-
   try {
     // Corrupted state.json throws ConfigError with manual-recovery instructions before touching anything.
     const existing = readWorkerState(paths);
-    if (existing !== null) {
-      if (existing.configFile !== config.configFile) {
-        throw new UsageError(
-          `worker ${slug} at ${paths.root} belongs to config ${existing.configFile}, but the current config is ${config.configFile}. Set a different runtime.stateDir for each config file.`,
-        );
-      }
-      if (!reset) {
+    if (existing !== null && existing.configFile !== config.configFile) {
+      throw new UsageError(
+        `worker ${slug} at ${paths.root} belongs to config ${existing.configFile}, but the current config is ${config.configFile}. Set a different runtime.stateDir for each config file.`,
+      );
+    }
+    if (!reset) {
+      if (existing !== null) {
+        if (reuse) {
+          return await reuseWorker(
+            config,
+            existing,
+            paths,
+            options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+            options.hostPort,
+          );
+        }
         throw new UsageError(`worker ${slug} exists (${existing.status}); use --reset to rebuild`);
       }
-    } else if (!reset && existsSync(paths.root)) {
-      throw new UsageError(`worker ${slug} already exists; use --reset to rebuild`);
+      if (existsSync(paths.root)) {
+        throw new UsageError(`worker ${slug} already exists; use --reset to rebuild`);
+      }
     }
 
-    await stopContainer(config.runtime.containerCommand, name);
-    const archiveDir = reset
-      ? (archiveWorkerDir(config.runtime.stateDir, slug, paths) ?? undefined)
-      : undefined;
+    const plan = await buildRunPlan(config, target, scenario);
+    const hostPort = options.hostPort ?? (await findFreePort(config.runtime.publicHost));
+    const optionWarnings = reuse && reset ? [RESET_OVER_REUSE_WARNING] : [];
 
-    startWorker(paths, {
-      target,
-      scenarioId: scenario?.id ?? null,
-      configFile: config.configFile,
-    });
-    try {
-      seedWorkspace(config, plan.seed, paths);
-      await seedProfile(config, plan.seed, paths, {
-        image: plan.image,
-        env: plan.env,
-        mounts: plan.mounts,
-      });
-      const url = await startContainer(
-        config,
-        plan,
-        paths,
-        hostPort,
-        options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-      );
-      const warnings = extractStartupWarnings(readFileSync(paths.logFile, "utf8"));
-      const state = markRunning(paths, url);
-      return {
-        state,
-        paths,
-        url,
-        scenarioFile: scenario?.file ?? null,
-        warnings,
-        ...(archiveDir === undefined ? {} : { archiveDir }),
-      };
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+    const onInterrupt = (signal: "SIGINT" | "SIGTERM") => async () => {
       try {
-        markFailed(paths, message);
+        await stopContainer(config.runtime.containerCommand, name);
       } catch {
-        // Best effort: never hide the original error if the failed state cannot be written.
+        // Best effort during shutdown; process exit still releases the SQLite lock.
       }
-      throw error;
+      if (existsSync(paths.stateFile)) {
+        try {
+          markFailed(paths, `interrupted by ${signal}`);
+        } catch {
+          // Preserve exit path even if state already moved on.
+        }
+      }
+      process.exit(signal === "SIGINT" ? 130 : 143);
+    };
+    const handleSigint = onInterrupt("SIGINT");
+    const handleSigterm = onInterrupt("SIGTERM");
+    process.on("SIGINT", handleSigint);
+    process.on("SIGTERM", handleSigterm);
+
+    try {
+      await stopContainer(config.runtime.containerCommand, name);
+      const archiveDir = reset
+        ? (archiveWorkerDir(config.runtime.stateDir, slug, paths) ?? undefined)
+        : undefined;
+
+      startWorker(paths, {
+        target,
+        scenarioId: scenario?.id ?? null,
+        configFile: config.configFile,
+      });
+      try {
+        seedWorkspace(config, plan.seed, paths);
+        await seedProfile(config, plan.seed, paths, {
+          image: plan.image,
+          env: plan.env,
+          mounts: plan.mounts,
+        });
+        const url = await startContainer(
+          config,
+          plan,
+          paths,
+          hostPort,
+          options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+        );
+        const warnings = extractStartupWarnings(readFileSync(paths.logFile, "utf8"));
+        const state = markRunning(paths, url);
+        return {
+          state,
+          paths,
+          url,
+          scenarioFile: scenario?.file ?? null,
+          warnings: [...optionWarnings, ...warnings],
+          reused: false,
+          ...(archiveDir === undefined ? {} : { archiveDir }),
+        };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        try {
+          markFailed(paths, message);
+        } catch {
+          // Best effort: never hide the original error if the failed state cannot be written.
+        }
+        throw error;
+      }
+    } finally {
+      process.off("SIGINT", handleSigint);
+      process.off("SIGTERM", handleSigterm);
     }
   } finally {
-    process.off("SIGINT", handleSigint);
-    process.off("SIGTERM", handleSigterm);
     release();
   }
 }

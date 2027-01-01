@@ -19,7 +19,7 @@
 | `dsh-wpp doctor [--config <path>] [--json]` | 检查 Node、容器命令行、宿主 `dsh`、镜像和配置种子。 |
 | `dsh-wpp image build [--timeout <seconds>] [--config <path>] [--json]` | 按宿主 `dsh --version` 构建工作实例镜像。构建进度实时写到标准错误，带 `--json` 时也一样。默认 30 分钟后超时，可用 `--timeout <seconds>` 覆盖时限。 |
 | `dsh-wpp list --config <path> [--json]` | 列出匹配的场景和工作实例及其状态、网址和宿主路径。 |
-| `dsh-wpp prepare --target <name> [--scenario <id>] [--reset] [--port <n>] --config <path> [--json]` | 启动工作实例并返回标识、网址、宿主路径和警告。 |
+| `dsh-wpp prepare --target <name> [--scenario <id>] [--reuse] [--reset] [--port <n>] --config <path> [--json]` | 启动工作实例并返回标识、网址、宿主路径和警告。加 `--reuse` 时直接返回正在健康运行的手动实例原网址，不重启实例；同时传 `--reset` 时以 `--reset` 为准，并在 `warnings` 中加入警告。 |
 | `dsh-wpp stop (--target <name> [--scenario <id>] \| --all) --config <path> [--json]` | 停止容器并保留磁盘文件。 |
 | `dsh-wpp clean (--stopped \| --archived) --config <path> [--json]` | 删除已停止或失败的工作实例目录，或删除归档桶。 |
 

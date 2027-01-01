@@ -4,7 +4,7 @@
 
 ## Status
 
-Accepted, 2026-12-30. Supersedes the hash-key and archive-path format in decision 3 of [ADR 0001](./0001-shared-seed-and-patch-layers.md). This version does not read or migrate the previous on-disk state layout.
+Accepted, 2026-12-30. Supersedes the hash-key and archive-path format in decision 3 of [ADR 0001](./0001-shared-seed-and-patch-layers.md). This version does not read or migrate the previous on-disk state layout. Part of decision 5 (the `prepare --json` field list) is superseded by [ADR 0004](./0004-reuse-running-manual-worker.md).
 
 ## Context
 

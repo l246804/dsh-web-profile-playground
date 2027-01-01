@@ -227,6 +227,8 @@ describe("cli --json contract end to end", () => {
         target: string;
         scenario: string | null;
         url: string;
+        reused: boolean;
+        warnings: string[];
         home: string;
         dshHome: string;
         profileHome: string;
@@ -239,6 +241,8 @@ describe("cli --json contract end to end", () => {
       expect(data.slug).toBe("baseline");
       expect(data.target).toBe("baseline");
       expect(data.scenario).toBeNull();
+      expect(data.reused).toBe(false);
+      expect(data.warnings).toEqual([]);
       expect(data).not.toHaveProperty("key");
       expect(data.url).toBe(`http://127.0.0.1:${port}/?token=abc`);
       expect(data.stateFile).toBe(join(dir, "state", "workers", "baseline", "state.json"));
@@ -285,6 +289,29 @@ describe("cli --json contract end to end", () => {
       expect(repeatJson.ok).toBe(false);
       expect(repeatJson.command).toBe("prepare");
       expect((repeatJson.error as { code: string }).code).toBe("USAGE");
+
+      const reuse = await runCli(dir, env, [
+        "prepare",
+        "--target",
+        "baseline",
+        "--port",
+        String(port),
+        "--reuse",
+        "--json",
+      ]);
+      expect(reuse.status).toBe(0);
+      const reuseJson = oneJson(reuse.stdout);
+      expect(reuseJson.ok).toBe(true);
+      const reuseData = reuseJson.data as {
+        url: string;
+        reused: boolean;
+        warnings: string[];
+        home: string;
+      };
+      expect(reuseData.reused).toBe(true);
+      expect(reuseData.url).toBe(data.url);
+      expect(reuseData.home).toBe(data.home);
+      expect(reuseData.warnings).toEqual([]);
 
       writeFileSync(join(data.home, "sessions.json"), "old session");
       const reset = await runCli(dir, env, [
@@ -403,6 +430,131 @@ describe("cli --json contract end to end", () => {
     expect((badJson.error as { code: string }).code).toBe("ENVIRONMENT");
     expect(Array.isArray((badJson.data as { checks: unknown[] }).checks)).toBe(true);
     expect((badJson.data as Record<string, unknown>).skillPath).toBeUndefined();
+  }, 45_000);
+
+  it("reuses a healthy manual worker with --reuse and reports a warning when --reset wins", async () => {
+    const dir = tempDir();
+    const bin = writeFakeBinaries(dir);
+    writeFileSync(
+      join(dir, "playground.config.mjs"),
+      `export default {
+  runtime: { containerCommand: ["docker"], stateDir: "state" },
+  targets: { baseline: {} },
+  scenarios: ["scenarios/*.mjs"],
+};\n`,
+    );
+    mkdirSync(join(dir, "scenarios"), { recursive: true });
+    writeFileSync(
+      join(dir, "scenarios", "demo.mjs"),
+      `export default { id: "demo", steps: [{ text: "open" }], rubric: "works" };\n`,
+    );
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      PATH: `${bin}:${process.env.PATH ?? ""}`,
+    };
+    const server = createServer((_request, response) => {
+      response.statusCode = 200;
+      response.end("ok");
+    });
+    await new Promise<void>((resolvePromise) => server.listen(0, "127.0.0.1", resolvePromise));
+    const address = server.address();
+    const port = typeof address === "object" && address !== null ? address.port : 0;
+    try {
+      const first = await runCli(dir, env, [
+        "prepare",
+        "--target",
+        "baseline",
+        "--port",
+        String(port),
+        "--json",
+      ]);
+      expect(first.status).toBe(0);
+      const firstData = oneJson(first.stdout).data as { url: string; reused: boolean };
+      expect(firstData.reused).toBe(false);
+
+      const reused = await runCli(dir, env, [
+        "prepare",
+        "--target",
+        "baseline",
+        "--reuse",
+        "--json",
+      ]);
+      expect(reused.status).toBe(0);
+      const reusedData = oneJson(reused.stdout).data as {
+        url: string;
+        reused: boolean;
+        warnings: string[];
+      };
+      expect(reusedData.reused).toBe(true);
+      expect(reusedData.url).toBe(firstData.url);
+      expect(reusedData.warnings).toEqual([]);
+
+      const plainRepeat = await runCli(dir, env, [
+        "prepare",
+        "--target",
+        "baseline",
+        "--port",
+        String(port),
+        "--json",
+      ]);
+      expect(plainRepeat.status).toBe(1);
+      expect((oneJson(plainRepeat.stdout).error as { code: string }).code).toBe("USAGE");
+
+      const scenarioReuse = await runCli(dir, env, [
+        "prepare",
+        "--target",
+        "baseline",
+        "--scenario",
+        "demo",
+        "--reuse",
+        "--json",
+      ]);
+      expect(scenarioReuse.status).toBe(1);
+      const scenarioError = oneJson(scenarioReuse.stdout).error as {
+        code: string;
+        message: string;
+      };
+      expect(scenarioError.code).toBe("USAGE");
+      expect(scenarioError.message).toContain("--reuse only applies");
+      expect(scenarioError.message).toContain("--scenario");
+      expect(existsSync(join(dir, "state", "workers", "baseline--demo"))).toBe(false);
+
+      const resetReuse = await runCli(dir, env, [
+        "prepare",
+        "--target",
+        "baseline",
+        "--port",
+        String(port),
+        "--reuse",
+        "--reset",
+        "--json",
+      ]);
+      expect(resetReuse.status).toBe(0);
+      const resetData = oneJson(resetReuse.stdout).data as {
+        reused: boolean;
+        warnings: string[];
+        archiveDir?: string;
+      };
+      expect(resetData.reused).toBe(false);
+      expect(resetData.warnings).toEqual(["--reset takes precedence over --reuse"]);
+      expect(resetData.archiveDir).toBeDefined();
+
+      const resetReuseText = await runCli(dir, env, [
+        "prepare",
+        "--target",
+        "baseline",
+        "--port",
+        String(port),
+        "--reuse",
+        "--reset",
+      ]);
+      expect(resetReuseText.status).toBe(0);
+      expect(resetReuseText.stdout.trimEnd().split("\n")).toContain(
+        "warning --reset takes precedence over --reuse",
+      );
+    } finally {
+      await new Promise<void>((resolvePromise) => server.close(() => resolvePromise()));
+    }
   }, 45_000);
 
   it("prints skill paths via the skill subcommand without config or containers", async () => {
